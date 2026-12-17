@@ -615,7 +615,7 @@ describe('SubscriptionService.listOrders', () => {
     expect(accountCalls).toBe(1);
   });
 
-  it('converts from/to dates to epoch milliseconds', async () => {
+  it('uses UTC+8 day boundaries for order dates regardless of the host timezone', async () => {
     const api = makeMockApiClient({
       flat: async (opts) => {
         if (opts.action === 'QueryAccountBaseInfoApi') {
@@ -632,13 +632,12 @@ describe('SubscriptionService.listOrders', () => {
     );
     await svc.listOrders({ page: 1, pageSize: 20, from: '2026-04-01', to: '2026-04-30' });
 
-    // Verify startDate/endDate are epoch milliseconds (local timezone)
     const listCall = api.callFlatApi.mock.calls.find(
       (call) => (call[0] as { action: string }).action === 'QueryOrderList',
     );
     const params = (listCall![0] as { params?: Record<string, unknown> }).params;
-    expect(params?.startDate).toBe(new Date('2026-04-01T00:00:00').getTime());
-    expect(params?.endDate).toBe(new Date('2026-04-30T23:59:59.999').getTime());
+    expect(params?.startDate).toBe(Date.parse('2026-03-31T16:00:00Z'));
+    expect(params?.endDate).toBe(Date.parse('2026-04-30T15:59:59.999Z'));
   });
 });
 
