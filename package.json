@@ -2,6 +2,14 @@
   "name": "qianwenai-cli",
   "version": "0.9.0",
   "description": "Independent community CLI for Qianwen AI models, media, usage, billing, and developer tools",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cillins/qianwenai-cli.git"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "type": "module",
   "bin": {
     "qianwenai": "dist/bin/qianwenai.js",
@@ -48,7 +56,8 @@
     "check:upstream": "node scripts/check-upstream.mjs",
     "check:smoke": "node scripts/check-smoke.mjs && node scripts/check-video-references.mjs",
     "check:video": "node scripts/check-video-references.mjs",
-    "check:skills": "node scripts/check-skills.mjs"
+    "check:skills": "node scripts/check-skills.mjs",
+    "release:check": "node scripts/release-check.mjs"
   },
   "engines": {
     "node": ">=20.19.0"

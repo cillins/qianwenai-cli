@@ -1,0 +1,177 @@
+"""Offline integration tests. Run after installing dependencies and building the CLI."""
+
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+import zipfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts/release-assets.py"
+BIN = "dist/bin/qianwenai.js"
+HELPER = "qianwenai-cloud-deploy/scripts/check_release.py"
+
+
+class ReleaseAssets(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.fixture = Path(tmp.name) / "checkout"
+        manifest = json.loads((ROOT / "package.json").read_bytes())
+        cls.version = manifest["version"]
+        cls.files = manifest["files"] + ["README.md", "LICENSE", "package.json"]
+        for name in cls.files:
+            dest = cls.fixture / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / name, dest)
+        (cls.fixture / BIN).chmod(0o755)
+        # npm 10 can run prepare even with --ignore-scripts. Keep the prebuilt CLI.
+        subprocess.run(
+            ["npm", "pack", "--offline", "--ignore-scripts", "--script-shell=/usr/bin/true",
+             "--silent", "--pack-destination", tmp.name],
+            cwd=cls.fixture, check=True, stdout=subprocess.DEVNULL,
+            env={"HOME": tmp.name, "PATH": os.environ["PATH"]},
+        )
+        cls.original = Path(tmp.name) / f"qianwenai-cli-{cls.version}.tgz"
+        (cls.fixture / "node_modules").symlink_to(ROOT / "node_modules", target_is_directory=True)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = shutil.copytree(self.fixture, Path(tmp.name) / "checkout", symlinks=True)
+        self.out = Path(tmp.name) / "release assets"
+        self.out.mkdir()
+        self.tar = self.out / self.original.name
+        shutil.copyfile(self.original, self.tar)
+
+    def run_script(self, *flags, success=True):
+        result = subprocess.run(
+            [sys.executable, SCRIPT, "--dir", self.out, *flags],
+            cwd=self.root, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode == 0, success, result.stderr)
+        if not success:
+            self.assertNotIn("Traceback", result.stderr)
+        return result.stderr
+
+    def repack(self, omit=None, extra=None):
+        with tarfile.open(self.tar, "w:gz") as archive:
+            for name in self.files:
+                if name != omit:
+                    archive.add(self.root / name, arcname="package/" + name)
+            if extra:
+                archive.addfile(extra)
+
+    def test_reproducible_packs_and_checksums(self):
+        self.run_script()
+        self.run_script("--verify")
+        assets = {p.name: p.read_bytes() for p in self.out.iterdir()}
+        self.assertEqual(assets[self.tar.name], self.original.read_bytes())
+        with tarfile.open(self.tar) as archive:
+            skills = {m.name.removeprefix("package/skills/"): archive.extractfile(m).read()
+                      for m in archive if m.name.startswith("package/skills/")}
+        full = f"qianwenai-pack-{self.version}.zip"
+        forge = f"qianwenai-forge-pack-{self.version}.zip"
+        with zipfile.ZipFile(io.BytesIO(assets[full])) as archive:
+            self.assertEqual(archive.namelist(), sorted(skills))
+            self.assertIn(HELPER, skills)
+            for name in skills:
+                self.assertEqual(archive.read(name), skills[name])
+        with zipfile.ZipFile(io.BytesIO(assets[forge])) as archive:
+            self.assertEqual(len(archive.namelist()), 7)
+            self.assertNotIn(HELPER, archive.namelist())
+            for name in archive.namelist():
+                self.assertEqual(archive.read(name), skills[name])
+        lines = [f"{hashlib.sha256(assets[n]).hexdigest()}  {n}\n"
+                 for n in sorted((self.tar.name, full, forge))]
+        self.assertEqual(assets["SHA256SUMS"], "".join(lines).encode())
+        for path in self.out.iterdir():
+            if path != self.tar:
+                path.unlink()
+        self.run_script()
+        self.assertEqual(assets, {p.name: p.read_bytes() for p in self.out.iterdir()})
+
+    def test_no_overwrite_or_silent_repair(self):
+        (self.out / ".npmrc").touch()
+        self.run_script(success=False)
+        (self.out / ".npmrc").unlink()
+        self.run_script()
+        self.run_script(success=False)
+        for path in self.out.iterdir():
+            original = path.read_bytes()
+            path.write_bytes(original + b"tamper")
+            self.run_script("--verify", success=False)
+            self.assertEqual(path.read_bytes(), original + b"tamper")
+            path.write_bytes(original)
+
+    def test_unexpected_missing_and_linked_files(self):
+        self.repack(omit="README.md")
+        self.run_script(success=False)
+        for path in ("package/.env", "package/../README.md", "package/LICENSE"):
+            self.repack(extra=tarfile.TarInfo(path))
+            self.run_script(success=False)
+        for kind in (tarfile.SYMTYPE, tarfile.LNKTYPE):
+            link = tarfile.TarInfo("package/README.md")
+            link.type, link.linkname = kind, "package/LICENSE"
+            self.repack(omit="README.md", extra=link)
+            self.run_script(success=False)
+        self.tar.unlink()
+        self.tar.symlink_to(self.original)
+        self.run_script(success=False)
+        self.assertEqual(list(self.out.iterdir()), [self.tar])
+
+    def test_credential_in_allowed_file_is_redacted(self):
+        secret = "sk-" + "a" * 32
+        (self.root / "README.md").write_text(secret)
+        self.repack()
+        error = self.run_script(success=False)
+        self.assertIn("credential", error)
+        self.assertNotIn(secret, error)
+
+    def test_manifest_cannot_enable_private_files(self):
+        path = self.root / "package.json"
+        manifest = json.loads(path.read_bytes())
+        manifest["files"].append(".npmrc")
+        path.write_text(json.dumps(manifest))
+        self.assertIn("package.json files", self.run_script(success=False))
+
+    def test_forge_tracks_cli_membership(self):
+        names = [p.split("/")[1] for p in self.files if p.endswith("/SKILL.md")]
+        listing = {
+            "source": "bundled", "version": self.version,
+            "skills": [{"name": name} for name in names],
+            "packs": {"qianwenai-pack": names, "qianwenai-forge-pack": ["qianwenai-cloud-deploy"]},
+        }
+        (self.root / BIN).write_text(
+            "#!/usr/bin/env node\n"
+            f"console.log(process.argv[2] === '--version' ? '{self.version}' : JSON.stringify({json.dumps(listing)}));\n"
+        )
+        self.repack()
+        self.run_script()
+        with zipfile.ZipFile(self.out / f"qianwenai-forge-pack-{self.version}.zip") as archive:
+            self.assertEqual(archive.namelist(), ["qianwenai-cloud-deploy/SKILL.md", HELPER])
+
+    def test_changed_build_and_stale_version(self):
+        binary = self.root / BIN
+        binary.write_bytes(binary.read_bytes() + b"\n")
+        self.assertIn(BIN, self.run_script(success=False))
+        manifest = self.root / "package.json"
+        pkg = json.loads(manifest.read_bytes())
+        pkg["version"] = "99.99.99"
+        manifest.write_text(json.dumps(pkg))
+        self.tar = self.tar.rename(self.out / "qianwenai-cli-99.99.99.tgz")
+        self.repack()
+        self.assertIn("version", self.run_script(success=False))
+
+
+if __name__ == "__main__":
+    unittest.main()

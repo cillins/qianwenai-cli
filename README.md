@@ -2,9 +2,11 @@
 
 独立维护的千问 AI 平台命令行客户端。基于 Apache-2.0 授权的 QianWen CLI 1.10.0 源码开发，以[官方 CLI 文档](https://platform.qianwenai.com/docs/api-reference/preparation/cli) 1.13.0 为兼容基线，并参考 npm 1.15.0 补充权益和用量功能。来源和改动见 [NOTICE](./NOTICE)。
 
-## 运行
+## 安装与运行
 
-需要 Node.js 20.19 或更高版本。第一次在项目目录执行以下命令。
+需要 Node.js 20.19 或更高版本。正式版发布到 npm 后，可使用 `npm install -g qianwenai-cli` 安装。仓库成员也可以从 [GitHub Releases](https://github.com/cillins/qianwenai-cli/releases) 下载指定版本的 `.tgz`，校验后用 `npm install -g ./qianwenai-cli-0.9.0.tgz` 安装，文件名按实际版本替换。
+
+从源码运行时，第一次在项目目录执行以下命令。
 
 ```sh
 npm ci
@@ -320,4 +322,8 @@ npm pack
 
 `check:skills` 在隔离目录禁用外网，校验内置技能的单项安装、整包安装、重复执行和冲突保护。`check:commands` 从构建产物读取帮助，离线核对官方基线的 64 个命令、258 项参数和本项目的扩展与改名，视频首帧按 `--first-frame` 检查。`check:smoke` 使用模拟网关验证构建产物的上传、生成、用量和离线查询等流程。单独运行 `npm run check:video` 可验证视频参考输入、模式切换与错误处理。`check:upstream` 在线读取官方文档，输出与 `scripts/cli-coverage.txt` 的语法差异，不执行下载内容。核对语义和测试后再更新清单。
 
-版本号由本项目单独维护。`update` 和 `version --check` 查询 npm 上的 `qianwenai-cli`，不会自动安装。初版尚未发布，未查到版本时按无可用更新处理。云栖活动、账号权益、套餐及其他线上能力依赖平台开放情况。命令和参数检查无法验证真实账号权限、价格或业务结果。
+版本号由本项目单独维护。`update` 和 `version --check` 查询 npm 上的 `qianwenai-cli`，不会自动安装。未查到版本时按无可用更新处理。云栖活动、账号权益、套餐及其他线上能力依赖平台开放情况。命令和参数检查无法验证真实账号权限、价格或业务结果。
+
+### 发布维护
+
+推送与版本匹配的 `v*` 标签会触发 GitHub Releases 和 npm 自动发布。手动运行工作流只演练，不发布。首次授权、校验与失败恢复见[发布指南](https://github.com/cillins/qianwenai-cli/blob/main/docs/releasing.md)。
