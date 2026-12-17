@@ -1,10 +1,14 @@
 # 发布 qianwenai-cli
 
-[发布工作流](../.github/workflows/release.yml)只对 `cillins/qianwenai-cli` 的版本标签执行发布。推送 `main` 不发版。手动运行只做检查和 npm 预演。仓库已公开，任何人都可以下载正式发布的 GitHub Release 附件。npm 包 `qianwenai-cli` 也按公开包发布。发布前请检查 CLI、技能、README、许可证、NOTICE 和包元数据，并确认日志中没有凭证或个人信息。
+发布后，任何人都可以从 [GitHub Releases](https://github.com/cillins/qianwenai-cli/releases) 下载安装包、技能包和校验和。npm 包 `qianwenai-cli` 也按公开包发布。
+
+[发布工作流](../.github/workflows/release.yml)只对 `cillins/qianwenai-cli` 的版本标签执行发布。推送 `main` 不发版。手动运行只做检查和 npm 预演。发布前请检查 CLI、技能、README、许可证、NOTICE 和包元数据，并确认日志中没有凭证或个人信息。
 
 ## 先演练
 
-在 [Actions 的 Release CLI 页面](https://github.com/cillins/qianwenai-cli/actions/workflows/release.yml) 选择 **Run workflow**，分支选 `main`。演练不需要 npm 凭据。成功后可在本次运行的 `release-assets` 中查看安装包、两个技能 ZIP 和校验和。演练产物保留 14 天。
+演练不需要 npm 凭据。有仓库写入权限的维护者可以[手动运行工作流](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)。打开 [Release CLI](https://github.com/cillins/qianwenai-cli/actions/workflows/release.yml)，点击 **Run workflow**，分支选 `main`。
+
+演练成功后，登录 GitHub 即可在本次运行的 **Artifacts** 下[下载演练产物](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)。`release-assets` 包含安装包、两个技能 ZIP 和校验和，保留 14 天。
 
 本地检查使用 Node.js 24、npm 11 和 Python 3.9+，在 macOS 或 Linux 上执行。
 
@@ -22,9 +26,9 @@ npm run release:check
 
 ## 首次发布前
 
-1. 在 [npm](https://www.npmjs.com/signup) 完成注册、邮箱验证和双重验证。有账号时直接登录。用 `npm login --auth-type=web --registry=https://registry.npmjs.org/` 授权本机，再用 `npm whoami --registry=https://registry.npmjs.org/` 核对发布账号。登录只影响当前电脑。包名未被查到也不能保证能注册，需以 npm 首次发布结果为准。
+1. 按 [npm 账号注册指南](https://docs.npmjs.com/creating-a-new-npm-user-account/) 注册并验证邮箱。有账号时直接登录，确认已开启双重验证。用 `npm login --auth-type=web --registry=https://registry.npmjs.org/` 授权本机，再用 `npm whoami --registry=https://registry.npmjs.org/` 核对发布账号。登录只影响当前电脑。包名未被查到也不能保证能注册，需以 npm 首次发布结果为准。
 2. 新包要先在 npm 上存在，才能配置 [Trusted Publishing](https://docs.npmjs.com/trusted-publishers/)。希望首个标签也自动发布时，按 [npm 令牌指南](https://docs.npmjs.com/creating-and-viewing-access-tokens/) 创建短期 **Granular Access Token**。在 **Packages and scopes** 中授予新建此包所需的读写权限，勾选 **Bypass two-factor authentication**。新包还不能单独勾选时，若不愿授予更大范围，使用下方的交互首发方案。
-3. 在 [GitHub Actions Secrets](https://github.com/cillins/qianwenai-cli/settings/secrets/actions/new) 中以 `NPM_TOKEN` 保存。令牌只填入 Secret，勿粘贴到聊天、代码、日志或命令行。不要把本机登录生成的令牌复制给 CI。做好公开分发准备后才推送版本标签。
+3. 使用临时令牌时，由有权限的维护者在仓库的 **Settings → Secrets and variables → Actions** 中选择 **New repository secret**，按 [GitHub 的配置说明](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets) 将令牌保存为 `NPM_TOKEN`。令牌只填入 Secret，勿粘贴到聊天、代码、日志或命令行。不要把本机登录生成的令牌复制给 CI。做好公开分发准备后才推送版本标签。
 
 ### 可选的交互首发
 
@@ -58,7 +62,7 @@ git push origin "refs/tags/v$version"
 
 ## 切换到免令牌发布
 
-首次发布成功后，在 [npm 包设置](https://www.npmjs.com/package/qianwenai-cli/access) 的 **Trusted Publisher** 选择 GitHub Actions。组织或用户填 `cillins`，仓库填 `qianwenai-cli`，工作流文件只填 `release.yml`，环境名留空。启用直接发布权限。也可用 npm 11.15.0 或更高版本执行 [npm trust](https://docs.npmjs.com/cli/v11/commands/npm-trust/) 并完成双重验证。
+首次发布成功后，使用有包管理权限的账号登录 npm，打开 `qianwenai-cli` 的包设置，按 [npm 可信发布指南](https://docs.npmjs.com/trusted-publishers/) 在 **Trusted Publisher** 下选择 **GitHub Actions**。组织或用户填 `cillins`，仓库填 `qianwenai-cli`，工作流文件只填 `release.yml`，环境名留空。启用直接发布权限。也可用 npm 11.15.0 或更高版本执行 [npm trust](https://docs.npmjs.com/cli/v11/commands/npm-trust/) 并完成双重验证。
 
 ```sh
 npm trust github qianwenai-cli --repo cillins/qianwenai-cli --file release.yml --allow-publish

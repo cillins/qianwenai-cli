@@ -2,9 +2,9 @@ qianwenai-cli
 
 This independent community distribution includes modified sources and tests
 from QianWen CLI by QianWenAI and contributors, licensed under Apache-2.0.
-Original project https://github.com/QianWen-AI/qianwen-cli
-Source baseline v1.10.0, commit 054b874c985021ab4424dcf2d7e01c28aa99ad23
-Retrieved via https://github.com/MaaSOpenSourcePlatform/qianwen-cli
+Source repository https://github.com/MaaSOpenSourcePlatform/qianwen-cli
+Source baseline v1.10.0
+https://github.com/MaaSOpenSourcePlatform/qianwen-cli/commit/054b874c985021ab4424dcf2d7e01c28aa99ad23
 
 The public reference and @qianwenai/qianwen-cli 1.15.0 npm distribution
 were used to identify command syntax, protocols and compatibility behavior.

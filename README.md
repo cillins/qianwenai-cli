@@ -455,4 +455,4 @@ npm pack
 
 ## 许可与来源
 
-项目采用 [Apache-2.0](./LICENSE) 许可。基于 QianWen CLI 1.10.0 源码开发，以[官方 CLI 文档](https://platform.qianwenai.com/docs/api-reference/preparation/cli) 1.13.0 为兼容基线，参考 `@qianwenai/qianwen-cli` 1.15.0 补充权益和用量功能。上游版本和本项目版本独立，来源与改动见 [NOTICE](./NOTICE)。
+项目采用 [Apache-2.0](./LICENSE) 许可。基于 [QianWen CLI 1.10.0 源码](https://github.com/MaaSOpenSourcePlatform/qianwen-cli/tree/054b874c985021ab4424dcf2d7e01c28aa99ad23)开发，以[官方 CLI 文档](https://platform.qianwenai.com/docs/api-reference/preparation/cli) 1.13.0 为兼容基线，参考 `@qianwenai/qianwen-cli` 1.15.0 补充权益和用量功能。上游版本和本项目版本独立，来源与改动见 [NOTICE](./NOTICE)。
