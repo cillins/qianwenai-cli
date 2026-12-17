@@ -13,6 +13,8 @@ coverage/
 .npmrc
 
 .agents/
+/skills/**/__pycache__/
+/skills/**/.qianwen-skill.meta.json
 .qoder/
 .claude/
 .playwright-mcp/

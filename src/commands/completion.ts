@@ -695,10 +695,15 @@ ${extraCompletions('zsh', cli)}
     skills)
       if (( CURRENT == 3 )); then
         local -a subs
-        subs=('search:Search SkillHub' 'install:Install a skill' 'pack-install:Install all skills from a skill pack')
+        subs=('list:List bundled skills and packs' 'search:Search SkillHub' 'install:Install a skill' 'pack-install:Install all skills from a skill pack')
         _describe -t commands 'skills subcommand' subs
       else
         case "\${words[3]}" in
+          list)
+            _arguments \\
+              '--format[Output format]:format:(table json text)' \\
+              '(-h --help)'{-h,--help}'[Show help]'
+            ;;
           search)
             _arguments \\
               '1:query:()' \\
@@ -1039,6 +1044,7 @@ ${extraCompletions('bash', cli)}
         esac ;;
       skills)
         case "$sub" in
+          list)    COMPREPLY=( $(compgen -W "--format -h --help" -- "$cur") ); return 0 ;;
           search)  COMPREPLY=( $(compgen -W "--limit --format -h --help" -- "$cur") ); return 0 ;;
           install) COMPREPLY=( $(compgen -W "--dir --format -h --help" -- "$cur") ); return 0 ;;
           pack-install) COMPREPLY=( $(compgen -W "--dir --format -h --help" -- "$cur") ); return 0 ;;
@@ -1088,7 +1094,7 @@ ${extraCompletions('bash', cli)}
       workspace)  COMPREPLY=( $(compgen -W "list limit" -- "$cur") ); return 0 ;;
       support)    COMPREPLY=( $(compgen -W "list view create reply close rate" -- "$cur") ); return 0 ;;
       docs)       COMPREPLY=( $(compgen -W "search view" -- "$cur") ); return 0 ;;
-      skills)     COMPREPLY=( $(compgen -W "search install pack-install" -- "$cur") ); return 0 ;;
+      skills)     COMPREPLY=( $(compgen -W "list search install pack-install" -- "$cur") ); return 0 ;;
       config)     COMPREPLY=( $(compgen -W "list get set unset" -- "$cur") ); return 0 ;;
       completion) COMPREPLY=( $(compgen -W "install generate" -- "$cur") ); return 0 ;;
       yunqi)      COMPREPLY=( $(compgen -W "list subscribe unsubscribe" -- "$cur") ); return 0 ;;
@@ -1510,11 +1516,13 @@ complete -c ${cli} -n '__fish_seen_subcommand_from docs search' -l format -d 'Ou
 complete -c ${cli} -n '__fish_seen_subcommand_from docs view' -l format -d 'Output format' -a 'table json text'
 
 # ── skills subcommands ────────────────────────────────────────────────────────
-complete -c ${cli} -n '__fish_seen_subcommand_from skills; and not __fish_seen_subcommand_from search install pack-install' -f
-complete -c ${cli} -n '__fish_seen_subcommand_from skills; and not __fish_seen_subcommand_from search install pack-install' -a search       -d 'Search SkillHub'
-complete -c ${cli} -n '__fish_seen_subcommand_from skills; and not __fish_seen_subcommand_from search install pack-install' -a install      -d 'Install a skill'
-complete -c ${cli} -n '__fish_seen_subcommand_from skills; and not __fish_seen_subcommand_from search install pack-install' -a pack-install -d 'Install all skills from a skill pack'
+complete -c ${cli} -n '__fish_seen_subcommand_from skills; and not __fish_seen_subcommand_from list search install pack-install' -f
+complete -c ${cli} -n '__fish_seen_subcommand_from skills; and not __fish_seen_subcommand_from list search install pack-install' -a list       -d 'List bundled skills and packs'
+complete -c ${cli} -n '__fish_seen_subcommand_from skills; and not __fish_seen_subcommand_from list search install pack-install' -a search       -d 'Search SkillHub'
+complete -c ${cli} -n '__fish_seen_subcommand_from skills; and not __fish_seen_subcommand_from list search install pack-install' -a install      -d 'Install a skill'
+complete -c ${cli} -n '__fish_seen_subcommand_from skills; and not __fish_seen_subcommand_from list search install pack-install' -a pack-install -d 'Install all skills from a skill pack'
 complete -c ${cli} -n '__fish_seen_subcommand_from skills; and __fish_seen_subcommand_from search' -l limit  -d 'Page size'
+complete -c ${cli} -n '__fish_seen_subcommand_from skills; and __fish_seen_subcommand_from list' -l format -d 'Output format' -a 'table json text'
 complete -c ${cli} -n '__fish_seen_subcommand_from skills; and __fish_seen_subcommand_from search' -l format -d 'Output format' -a 'table json text'
 complete -c ${cli} -n '__fish_seen_subcommand_from skills; and __fish_seen_subcommand_from install' -l dir    -d 'Directory to install into' -r
 complete -c ${cli} -n '__fish_seen_subcommand_from skills; and __fish_seen_subcommand_from install' -l format -d 'Output format' -a 'table json text'

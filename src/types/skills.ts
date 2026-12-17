@@ -243,7 +243,7 @@ export interface SkillsInstallResult {
   securityStatus: string;
   /** Locale-derived display label for the security state. */
   securityLabel: string;
-  /** Zip SHA256; for a noop this echoes the recorded value from metadata. */
+  /** SHA256 of the Hub zip or of the sorted path/content pairs for a bundled skill. */
   sha256: string;
   /**
    * Present only when an update actually replaced a locally newer version

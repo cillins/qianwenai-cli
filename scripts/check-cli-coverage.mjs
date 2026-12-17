@@ -33,6 +33,7 @@ for (const row of manifest.trim().split(/\r?\n/)) {
 const cases = [
   ['', ['--format', '--quiet', '--version', '--help']],
   ['models capabilities', ['--model', '--output', '--format']],
+  ['skills list', ['--format']],
   ['task get', ['--save-last-frame']],
   [
     'video generate',

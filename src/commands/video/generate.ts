@@ -129,7 +129,7 @@ export function videoGenerateAction(
       if (service.lastDeprecationNotice) {
         outcome.envelope.meta.model_offline_warning = service.lastDeprecationNotice;
       }
-      renderVideo(outcome.envelope, format, outcome.completed, input.saveLastFrame !== undefined);
+      renderVideo(outcome.envelope, format, outcome.completed, input);
 
       // A wait timeout is a non-success exit, while an intentional --no-wait
       // is a successful submission even though the remote task is incomplete.
@@ -152,7 +152,7 @@ function renderVideo(
   envelope: SuccessEnvelope,
   format: ResolvedFormat,
   completed: boolean,
-  frameRequested: boolean,
+  input: VideoGenerateInput,
 ): void {
   renderInvocation(envelope, format, (data, meta) => {
     const taskId = readString(data, 'task_id');
@@ -161,7 +161,11 @@ function renderVideo(
       return submittedView(
         data,
         '已提交视频生成任务',
-        frameRequested ? '，完成后加 --save-last-frame <path> 保存尾帧，路径不会自动保留' : '',
+        input.saveLastFrame === undefined
+          ? ''
+          : input.out === undefined
+            ? '，完成后加 --save-last-frame <path> 保存尾帧，路径不会自动保留'
+            : '，完成后加 --out <video> --save-last-frame <path> 保存视频和尾帧，路径不会自动保留',
       );
     }
 

@@ -16,6 +16,55 @@ npm start -- docs search "图像生成" --limit 3 --format json
 
 直接运行 `./dist/bin/qianwenai.js` 可以避免 npm 的日志混入标准输出。需要在任意目录使用时，可在项目根目录执行 `npm link`，注册 `qianwenai` 和 `qianwenai-cli` 两个入口。下面的示例使用短命令。原有 `qianwen` 可继续独立使用。
 
+## Agent 技能套件
+
+从 v0.9.0 起，10 个中文技能的源文件统一维护在仓库根目录 [`skills/`](./skills/)。每个技能有独立的 `SKILL.md` 和所需的辅助文件。CLI 和 npm 包直接从这里读取。克隆仓库、构建 CLI 或运行 `skills list` 均不会将技能安装到本地 Agent。
+
+| 内置包 | 成员 | 适用场景 |
+| --- | --- | --- |
+| `qianwenai-forge-pack` | 7 个 | 选模、文本、视觉、生图、视频、语音合成和鉴权 |
+| `qianwenai-pack` | 全部 10 个 | Forge 全部能力，另含用量账单、支付和云部署 |
+
+### 按需安装到其他项目
+
+在仓库内执行 `node dist/bin/qianwenai.js skills list --format json` 即可查看内置技能。只有希望某个 Agent 加载技能时，才需要按以下示例安装。将 `project` 改为目标项目的绝对路径。安装不需要登录、推理密钥或访问技能市场。
+
+```sh
+cli="$PWD/dist/bin/qianwenai.js"
+project="/absolute/path/to/your-project"
+skills_dir="$project/.agents/skills"
+mkdir -p "$skills_dir"
+node "$cli" skills pack-install qianwenai-pack --dir "$skills_dir" --format json
+```
+
+只需部分技能时，改用以下任一条。已在 PATH 中安装 CLI 的用户也可直接用 `qianwenai` 替换 `node "$cli"`。
+
+```sh
+node "$cli" skills pack-install qianwenai-forge-pack --dir "$skills_dir" --format json
+node "$cli" skills install @qianwenai-cli/qianwenai-video-generation --dir "$skills_dir" --format json
+```
+
+安装后在目标项目新开会话。若 Agent 不读取 `.agents/skills/`，将 `--dir` 改为其实际加载目录。跨项目使用时确保 Agent 能找到 CLI。安装命令沿用[千问 SkillsHub 指南](https://www.qianwenai.com/hub/install/skillshub.md)的目录约定，`--dir` 须已存在且可写。内置包和 `@qianwenai-cli/` 名称由本项目在本地解析，单个技能也可使用下表中的短名。原有 `skills search`、`@qianwen-ai/...` 和 `qianwen-forge-pack` 仍访问官方市场。
+
+内置技能版本跟随 CLI。重复安装会跳过相同文件，升级时重新运行原安装命令即可。检测到本地修改、其他来源占用或更高版本时保留原目录。整包按技能逐个安装，遇到部分失败请查看 `overallStatus`、`summary` 和 `items[].error`，处理冲突后可再次执行。
+
+### 技能与示例
+
+| 技能 | 可以这样说 |
+| --- | --- |
+| [qianwenai-model-selector](./skills/qianwenai-model-selector/SKILL.md) | 比较支持竖屏、首尾帧和 4K 的千问视频模型，先不生成。 |
+| [qianwenai-text](./skills/qianwenai-text/SKILL.md) | 用千问把这段会议记录整理成行动清单。 |
+| [qianwenai-vision](./skills/qianwenai-vision/SKILL.md) | 用千问把截图里的表格转为 CSV，标出看不清的格子。 |
+| [qianwenai-image-generation](./skills/qianwenai-image-generation/SKILL.md) | 用 Qwen Image 保留人物，换成夜景背景。 |
+| [qianwenai-video-generation](./skills/qianwenai-video-generation/SKILL.md) | 用 HappyWan 做两个连续分镜，保存第一段尾帧作为下一段首帧。 |
+| [qianwenai-audio-tts](./skills/qianwenai-audio-tts/SKILL.md) | 用千问把这段文案合成为旁白。 |
+| [qianwenai-ops-auth](./skills/qianwenai-ops-auth/SKILL.md) | 已网页登录，为什么生图仍提示 401？ |
+| [qianwenai-usage](./skills/qianwenai-usage/SKILL.md) | 查本月按量用量和费用最高的模型。 |
+| [qianwenai-payment](./skills/qianwenai-payment/SKILL.md) | 查可用余额和个人版月价，只询价。 |
+| [qianwenai-cloud-deploy](./skills/qianwenai-cloud-deploy/SKILL.md) | 离线检查应用 ZIP，给出阿里云部署方案和回退步骤。 |
+
+安装技能不会发起推理、充值、购买或部署。支付技能把查询、预览和确认下单分开。云部署技能可用 Python 3.9+ 在本地检查应用 ZIP，实际发布需获授权的阿里云账号、`aliyun` CLI 3.x、`ossutil` 2.x 及项目对应的资源编排模板或更新命令。`qianwenai` 本身没有 `deploy` 子命令。
+
 ## 查看生图和视频模型能力
 
 从 0.2.0 起，`models capabilities` 可离线查询 CLI 适配的型号和参数，无需登录、密钥或推理调用。列表中的星号表示默认型号。按 ID 查询可区分文生图和编辑预设，查看视频时长、分辨率和限制。JSON 的 `source` 为 `local`，`account_checked` 为 `false`。本地表不反映账号权限或服务端上下架情况。需要在线模型目录和价格时使用 `models list` 和 `models info`。
@@ -264,10 +313,11 @@ npm test
 npm run build
 npm run check:commands
 npm run check:smoke
+npm run check:skills
 npm run check:upstream
 npm pack
 ```
 
-`check:commands` 从构建产物读取帮助，离线核对官方基线的 64 个命令、258 项参数和本项目的扩展与改名，视频首帧按 `--first-frame` 检查。`check:smoke` 使用模拟网关验证构建产物的上传、生成、用量和离线查询等流程。单独运行 `npm run check:video` 可验证视频参考输入、模式切换与错误处理。`check:upstream` 在线读取官方文档，输出与 `scripts/cli-coverage.txt` 的语法差异，不执行下载内容。核对语义和测试后再更新清单。
+`check:skills` 在隔离目录禁用外网，校验内置技能的单项安装、整包安装、重复执行和冲突保护。`check:commands` 从构建产物读取帮助，离线核对官方基线的 64 个命令、258 项参数和本项目的扩展与改名，视频首帧按 `--first-frame` 检查。`check:smoke` 使用模拟网关验证构建产物的上传、生成、用量和离线查询等流程。单独运行 `npm run check:video` 可验证视频参考输入、模式切换与错误处理。`check:upstream` 在线读取官方文档，输出与 `scripts/cli-coverage.txt` 的语法差异，不执行下载内容。核对语义和测试后再更新清单。
 
 版本号由本项目单独维护。`update` 和 `version --check` 查询 npm 上的 `qianwenai-cli`，不会自动安装。初版尚未发布，未查到版本时按无可用更新处理。云栖活动、账号权益、套餐及其他线上能力依赖平台开放情况。命令和参数检查无法验证真实账号权限、价格或业务结果。

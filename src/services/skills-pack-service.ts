@@ -13,6 +13,7 @@
  * result or error message.
  */
 
+import { bundledManifest, planBundledSkill } from './bundled-skills.js';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -119,8 +120,9 @@ export class SkillsPackService {
     const packName = options.packName;
     const baseDir = path.resolve(options.baseDir);
 
-    const download = await this.hubService.getPackDownload(packName);
-    const manifest = download.manifest;
+    const bundled = bundledManifest(packName);
+    const download = bundled ? undefined : await this.hubService.getPackDownload(packName);
+    const manifest = bundled ?? download!.manifest;
     const { members, rejected } = normalizePackMembers(manifest, baseDir);
     if (members.length === 0 && rejected.length === 0) {
       throw packEmptyError(packName);
@@ -141,7 +143,17 @@ export class SkillsPackService {
       return summarize(packName, displayNameOf(manifest), baseDir, rejectedItems);
     }
 
-    const plans = members.map((member) => precheckMember(member, baseDir));
+    const plans = members.map((member): MemberPlan => {
+      if (!bundled) return precheckMember(member, baseDir);
+      try {
+        const { result } = planBundledSkill(member.skillName, baseDir);
+        if (result.outcome === 'updated')
+          return { kind: 'change', member, previousVersion: result.previousVersion! };
+        return { kind: result.outcome === 'noop' ? 'noop' : 'install', member };
+      } catch (error) {
+        return { kind: 'failed', member, error: toMemberError(error) };
+      }
+    });
 
     const rejectedItems: PackItemResult[] = rejected.map((r) => ({
       fullSlug: r.rawName,
@@ -198,34 +210,37 @@ export class SkillsPackService {
       }
     }
 
-    const staging = fs.mkdtempSync(path.join(baseDir, skillStagingPrefix()));
-    try {
-      const packZipBuffer = await this.downloadPackZip(
-        packName,
-        download,
-        staging,
-        baseDir,
-        options.downloadTimeoutMs,
-      );
-
-      const items: PackItemResult[] = [];
-      for (let index = 0; index < plans.length; index++) {
-        const item = await this.installPlanMember(plans[index], packZipBuffer, baseDir);
-        items.push(item);
-        options.onProgress?.(item, index, total);
+    let packZipBuffer: Buffer | undefined;
+    if (download) {
+      const staging = fs.mkdtempSync(path.join(baseDir, skillStagingPrefix()));
+      try {
+        packZipBuffer = await this.downloadPackZip(
+          packName,
+          download,
+          staging,
+          baseDir,
+          options.downloadTimeoutMs,
+        );
+      } finally {
+        safeRemove(staging, { baseDir, expectKind: 'staging' });
       }
-      for (let i = 0; i < rejectedItems.length; i++) {
-        options.onProgress?.(rejectedItems[i], plans.length + i, total);
-      }
-      return summarize(packName, displayNameOf(manifest), baseDir, [...items, ...rejectedItems]);
-    } finally {
-      safeRemove(staging, { baseDir, expectKind: 'staging' });
     }
+
+    const items: PackItemResult[] = [];
+    for (let index = 0; index < plans.length; index++) {
+      const item = await this.installPlanMember(plans[index], packZipBuffer, baseDir);
+      items.push(item);
+      options.onProgress?.(item, index, total);
+    }
+    for (let i = 0; i < rejectedItems.length; i++) {
+      options.onProgress?.(rejectedItems[i], plans.length + i, total);
+    }
+    return summarize(packName, displayNameOf(manifest), baseDir, [...items, ...rejectedItems]);
   }
 
   private async installPlanMember(
     plan: MemberPlan,
-    packZipBuffer: Buffer,
+    packZipBuffer: Buffer | undefined,
     baseDir: string,
   ): Promise<PackItemResult> {
     const member = plan.member;
@@ -236,16 +251,18 @@ export class SkillsPackService {
     }
 
     try {
-      const memberZip = readZipEntryByPath(packZipBuffer, `skills/${member.skillName}.zip`);
       const isSlugOverride = plan.kind === 'change' && !!plan.previousSlug;
-      const result = await this.installService.installMember({
-        provider: member.provider,
-        skillName: member.skillName,
-        version: member.version,
-        zipBuffer: memberZip,
-        baseDir,
-        ...(isSlugOverride ? { allowSlugOverwrite: true } : {}),
-      });
+      const result =
+        packZipBuffer === undefined
+          ? await this.installService.install({ slug: member.fullSlug, baseDir })
+          : await this.installService.installMember({
+              provider: member.provider,
+              skillName: member.skillName,
+              version: member.version,
+              zipBuffer: readZipEntryByPath(packZipBuffer, `skills/${member.skillName}.zip`),
+              baseDir,
+              ...(isSlugOverride ? { allowSlugOverwrite: true } : {}),
+            });
       return {
         fullSlug: member.fullSlug,
         outcome: plan.kind === 'install' ? 'installed' : 'changed',

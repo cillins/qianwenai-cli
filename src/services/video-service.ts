@@ -262,7 +262,11 @@ export class VideoService {
         ? `Task still running. Query later: qianwenai task get ${taskId}.`
         : 'Task still running. Query later with: qianwenai task get <task-id>.';
       if (input.saveLastFrame !== undefined) {
-        data.hint = `Task still running. To save the frame, run qianwenai task get ${taskId ?? '<task-id>'} --save-last-frame <path> when it finishes. Local paths are not retained.`;
+        const files =
+          input.out === undefined
+            ? '--save-last-frame frame.jpg'
+            : '--out video.mp4 --save-last-frame frame.jpg';
+        data.hint = `Task still running. To download later, run qianwenai task get ${taskId ?? '<task-id>'} ${files}. Local paths are not retained.`;
       }
       return { envelope: { ...envelope, data }, completed: false };
     }

@@ -281,6 +281,8 @@ export function registerSkillsPackInstallCommand(parent: Command): Command {
     .option('--format <fmt>', 'Output format: table, json, text (default: auto)');
 
   addExamples(packInstall, [
+    formatCmd('skills pack-install qianwenai-pack --dir .agents/skills --format json'),
+    formatCmd('skills pack-install qianwenai-forge-pack --dir .agents/skills'),
     formatCmd('skills pack-install qianwen-forge-pack'),
     formatCmd('skills pack-install qianwen-forge-pack --dir ./skills --format json'),
   ]);

@@ -434,10 +434,14 @@ describe('tabCompleter', () => {
     expect(partial).toBe('skil');
   });
 
-  it('skills + space → suggests search/install/pack-install subcommands plus --help', () => {
-    expect(SUBCOMMANDS.skills).toEqual(['search', 'install', 'pack-install']);
+  it('skills + space → suggests list/search/install/pack-install subcommands plus --help', () => {
+    expect(SUBCOMMANDS.skills).toEqual(['list', 'search', 'install', 'pack-install']);
     const [completions] = tabCompleter('skills ');
-    expect(completions).toEqual(['search', 'install', 'pack-install', '--help']);
+    expect(completions).toEqual(['list', 'search', 'install', 'pack-install', '--help']);
+  });
+
+  it('offers output formatting for the offline skill list', () => {
+    expect(tabCompleter('skills list --f')[0]).toEqual(['--format']);
   });
 
   it('skills pack- prefix → completes to pack-install', () => {

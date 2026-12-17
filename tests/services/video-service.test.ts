@@ -913,26 +913,33 @@ describe('VideoService.generate — async submit + wait', () => {
     expect(record.downloaded).toEqual(['clip.mov']);
   });
 
-  it('requests the frame but returns the task id without polling or downloading on --no-wait', async () => {
-    const submit = { output: { task_id: 'vt-3', task_status: 'PENDING' } };
-    const { taskService, request } = makeTaskService([]);
-    const stub = makeVideoClient(submit);
-    const deps = makeDeps({ client: stub.client, taskService });
-    const download = vi.spyOn(deps.downloader, 'download');
+  it.each([undefined, 'private-path.mp4'])(
+    'requests a frame and names all requested outputs on --no-wait (out=%s)',
+    async (out) => {
+      const submit = { output: { task_id: 'vt-3', task_status: 'PENDING' } };
+      const { taskService, request } = makeTaskService([]);
+      const stub = makeVideoClient(submit);
+      const deps = makeDeps({ client: stub.client, taskService });
+      const download = vi.spyOn(deps.downloader, 'download');
 
-    const outcome = await new VideoService(deps).generate({
-      prompt: 'sunset',
-      saveLastFrame: 'end.jpg',
-      wait: false,
-    });
+      const outcome = await new VideoService(deps).generate({
+        prompt: 'sunset',
+        saveLastFrame: 'end.jpg',
+        out,
+        wait: false,
+      });
 
-    expect(stub.submitBody().parameters).toStrictEqual({ return_last_frame: true });
-    expect(outcome.completed).toBe(false);
-    expect(outcome.envelope.data.task_id).toBe('vt-3');
-    expect(outcome.envelope.data.task_status).toBe('PENDING');
-    expect(request).not.toHaveBeenCalled();
-    expect(download).not.toHaveBeenCalled();
-  });
+      expect(stub.submitBody().parameters).toStrictEqual({ return_last_frame: true });
+      expect(outcome.completed).toBe(false);
+      expect(outcome.envelope.data.task_id).toBe('vt-3');
+      expect(outcome.envelope.data.hint).toContain('--save-last-frame');
+      expect(String(outcome.envelope.data.hint).includes('--out')).toBe(Boolean(out));
+      expect(outcome.envelope.data.hint).not.toContain('private-path');
+      expect(outcome.envelope.data.task_status).toBe('PENDING');
+      expect(request).not.toHaveBeenCalled();
+      expect(download).not.toHaveBeenCalled();
+    },
+  );
 
   it('reports completed=false with a follow-up hint on timeout', async () => {
     const submit = { output: { task_id: 'vt-4', task_status: 'PENDING' } };

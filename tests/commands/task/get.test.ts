@@ -301,7 +301,7 @@ describe('task get — output', () => {
 
     expect(result.stdout).toContain('status UNKNOWN');
     expect(result.stdout).not.toContain('任务尚未完成');
-    expect(result.stdout).toContain('--output json');
+    expect(result.stdout).toContain('--format json');
   });
 
   it('still reports pending tasks as not-yet-complete', async () => {

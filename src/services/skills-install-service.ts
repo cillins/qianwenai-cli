@@ -11,6 +11,7 @@
  * same-name directory aborts the whole run before any download starts.
  */
 
+import { BUNDLED_PROVIDER, bundledName, planBundledSkill } from './bundled-skills.js';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -169,6 +170,31 @@ export class SkillsInstallService {
     const { slug } = options;
     const baseDir = path.resolve(options.baseDir);
     assertBaseDir(baseDir);
+
+    const bundled = bundledName(slug);
+    if (bundled) {
+      const { files, result } = planBundledSkill(bundled, baseDir);
+      if (result.outcome !== 'noop') {
+        this.deployMember(
+          baseDir,
+          result.targetDir,
+          {
+            slug: result.slug,
+            provider: BUNDLED_PROVIDER,
+            version: result.version,
+            sha256: result.sha256,
+          },
+          (extractDir) => {
+            for (const [relative, content] of Object.entries(files)) {
+              const file = path.join(extractDir, relative);
+              fs.mkdirSync(path.dirname(file), { recursive: true });
+              fs.writeFileSync(file, content, { flag: 'wx' });
+            }
+          },
+        );
+      }
+      return result;
+    }
 
     // Full slugs install two levels deep (@ns/slug) and pass the provider to
     // the hub; bare slugs keep the legacy single-level, provider-less path.
@@ -487,13 +513,29 @@ export class SkillsInstallService {
     }
 
     const sha256 = createHash('sha256').update(options.zipBuffer).digest('hex');
+    return this.deployMember(
+      baseDir,
+      targetDir,
+      { slug: fullSlug, provider: options.provider, version: options.version, sha256 },
+      (dir) => extractZipTo(options.zipBuffer, dir),
+    );
+  }
+
+  // Local files and verified Hub archives use the same staged deployment and rollback.
+  private deployMember(
+    baseDir: string,
+    targetDir: string,
+    metadata: Pick<SkillMetadataV1, 'slug' | 'provider' | 'version' | 'sha256'>,
+    populate: (dir: string) => void,
+  ): SkillMemberInstallResult {
+    const { slug: fullSlug, sha256 } = metadata;
     const staging = fs.mkdtempSync(path.join(baseDir, skillStagingPrefix()));
     let preserveStaging = false;
     try {
       const extractDir = path.join(staging, 'content');
       fs.mkdirSync(extractDir);
       try {
-        extractZipTo(options.zipBuffer, extractDir);
+        populate(extractDir);
       } catch (error) {
         if (error instanceof ZipReadError) {
           throw new CliError({
@@ -520,10 +562,7 @@ export class SkillsInstallService {
         staging,
         {
           schemaVersion: 1,
-          slug: fullSlug,
-          provider: options.provider,
-          version: options.version,
-          sha256,
+          ...metadata,
           installMethod: 'copy',
           installedAt: new Date().toISOString(),
           clientVersion: CLIENT_VERSION,

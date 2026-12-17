@@ -125,7 +125,7 @@ function renderTask(envelope: SuccessEnvelope, format: ResolvedFormat): void {
   } else {
     // Unmapped states surface as UNKNOWN (the task client folds CANCELED into
     // FAILED, so it never lands here).
-    lines.push(detail(hintText('任务状态无法识别，可用 --output json 查看原始返回')));
+    lines.push(detail(hintText('任务状态无法识别，可用 --format json 查看原始返回')));
   }
 
   const requestId = envelope.meta.request_id;

@@ -15,6 +15,7 @@ import path from 'node:path';
 import { resolveFormatFromCommand, outputJSON } from '../../output/format.js';
 import { getEffectiveConfig } from '../../config/manager.js';
 import { withSpinner } from '../../ui/spinner.js';
+import { bundledName } from '../../services/bundled-skills.js';
 import { createServices } from '../../services/index.js';
 import { buildSkillsInstallViewModel } from '../../view-models/skills/index.js';
 import type { SkillsInstallContext } from '../../view-models/skills/index.js';
@@ -80,7 +81,8 @@ export function skillsInstallAction(cmd: Command): (...args: any[]) => void | Pr
       // before entering any interactive flow (directory selection prompt).
       // The fetched detail is forwarded to the service to skip a redundant call.
       let preloadedDetail: SkillDetail | undefined;
-      if (format === 'table' && typeof options.dir !== 'string') {
+      const local = bundledName(slug);
+      if (!local && format === 'table' && typeof options.dir !== 'string') {
         const detailName = parsed ? parsed.skillName : slug;
         preloadedDetail = await withSpinner(
           `Checking ${slug}`,
@@ -197,11 +199,9 @@ export function skillsInstallAction(cmd: Command): (...args: any[]) => void | Pr
       // Slug-conflict precheck: detect whether a different skill occupies
       // the target directory and resolve via interactive confirmation,
       // automatic override (--dir), or non-TTY rejection.
-      const conflict = skillsInstallService.precheckSlugConflict(
-        slug,
-        baseDir,
-        preloadedDetail?.provider,
-      );
+      const conflict = local
+        ? null
+        : skillsInstallService.precheckSlugConflict(slug, baseDir, preloadedDetail?.provider);
       let allowSlugOverwrite = false;
       if (conflict) {
         if (format === 'table' && process.stdin.isTTY && typeof options.dir !== 'string') {
@@ -322,11 +322,12 @@ export function skillsInstallAction(cmd: Command): (...args: any[]) => void | Pr
 export function registerSkillsInstallCommand(parent: Command): Command {
   const install = parent
     .command('install <slug>')
-    .description('Download and install a skill from SkillHub')
+    .description('Install a bundled skill or download a skill from SkillHub')
     .option('--dir <directory>', 'Directory to install into (default: current directory)')
     .option('--format <fmt>', 'Output format: table, json, text (default: auto)');
 
   addExamples(install, [
+    formatCmd('skills install @qianwenai-cli/qianwenai-video-generation --dir .agents/skills'),
     formatCmd('skills install @qianwen-ai/qianwen-find-skills'),
     formatCmd('skills install @qianwen-ai/qianwen-find-skills --dir ./skills --format json'),
   ]);

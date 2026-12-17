@@ -1,6 +1,6 @@
 {
   "name": "qianwenai-cli",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Independent community CLI for Qianwen AI models, media, usage, billing, and developer tools",
   "type": "module",
   "bin": {
@@ -9,7 +9,18 @@
   },
   "files": [
     "dist/bin/qianwenai.js",
-    "NOTICE"
+    "NOTICE",
+    "skills/qianwenai-model-selector/SKILL.md",
+    "skills/qianwenai-text/SKILL.md",
+    "skills/qianwenai-vision/SKILL.md",
+    "skills/qianwenai-image-generation/SKILL.md",
+    "skills/qianwenai-video-generation/SKILL.md",
+    "skills/qianwenai-audio-tts/SKILL.md",
+    "skills/qianwenai-ops-auth/SKILL.md",
+    "skills/qianwenai-usage/SKILL.md",
+    "skills/qianwenai-payment/SKILL.md",
+    "skills/qianwenai-cloud-deploy/SKILL.md",
+    "skills/qianwenai-cloud-deploy/scripts/check_release.py"
   ],
   "license": "Apache-2.0",
   "keywords": [
@@ -36,7 +47,8 @@
     "check:commands": "node scripts/check-cli-coverage.mjs",
     "check:upstream": "node scripts/check-upstream.mjs",
     "check:smoke": "node scripts/check-smoke.mjs && node scripts/check-video-references.mjs",
-    "check:video": "node scripts/check-video-references.mjs"
+    "check:video": "node scripts/check-video-references.mjs",
+    "check:skills": "node scripts/check-skills.mjs"
   },
   "engines": {
     "node": ">=20.19.0"
