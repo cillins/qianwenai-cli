@@ -1,0 +1,64 @@
+models list --input --output --page --per-page --all --verbose --format
+models info --model --format
+models search --page --per-page --all --format
+docs search --limit --page --language --view --format
+docs view --format
+auth login --init-only --complete --timeout --format
+auth status --format
+auth logout --format
+workspace list --format
+workspace limit --format
+chat create --model --temperature --max-tokens --stream --thinking --no-thinking --image --video --request --api-key --format
+image generate --model --size --n --image --out --response-format --request --no-wait --timeout --api-key --format
+video generate --model --image --wait --no-wait --timeout --out --request --api-key --format
+audio transcribe --model --language --wait --no-wait --timeout --request --api-key --format
+audio speech --model --voice --out --request --api-key --format
+model3d generate --model --image --texture-quality --wait --no-wait --timeout --out --request --api-key --format
+music generate --model --out --timeout --no-stream --request --api-key --format
+task get --out --api-key --format
+usage summary --from --to --period --format
+usage breakdown --model --granularity --from --to --period --days --format
+usage free-tier --from --to --period --format
+usage payg --from --to --period --days --format
+usage logs --from --to --period --model --status --request-id --page --page-size --format
+billing overview --from --to --charge-type --format
+billing total-due --format
+billing payg-breakdown --granularity --from --to --service --model --api-key-id --workspace-id --production-step --fee-type --page --page-size --format --list-filter-values
+billing limit --format
+billing balance summary --format
+billing balance recharge --channel --amount --format
+billing balance recharge-history --range --start-time --end-time --page --page-size --format
+subscription orders --from --to --type --payment-status --page --page-size --format --order-id --detail
+subscription tokenplan list --edition --billing-cycle --include-models --format
+subscription tokenplan purchase --billing-cycle --channel --auto-renew --no-auto-renew --standard-seat-count --pro-seat-count --max-seat-count --preview --confirm --preview-amount --coupon --no-coupon --balance-deduction --format
+subscription tokenplan status --edition --format
+subscription tokenplan seats --seat-type --status --assignment --member-id --page --page-size --format
+subscription tokenplan addons list --edition --addon-id --status --page --page-size --format
+config list --format
+config get --format
+config set --format
+config unset --format
+doctor --format
+completion install --shell
+completion generate --shell
+version --check
+plugin list --format
+plugin install --format
+plugin uninstall --format
+plugin update --format
+plugin validate --format
+plugin init --name --command --force --format
+api call --product --action --params --format
+skills search --limit --format
+skills install --dir --format
+skills pack-install --dir --format
+yunqi list --page --page-size --industry --interest --location --forum-id --keyword --forum-name --member-name --theme-name --topic-name --guest-name --company-name --hall-name --zone-name --booth-name --exhibit-name --enabled --format
+yunqi subscribe --forum-id --format
+yunqi unsubscribe --forum-id --format
+support list --page --page-size --format
+support view --format
+support create --list-categories --category-id --description --accept-language --format
+support reply --message --format
+support close --yes --format
+support rate --rating --comment --format
+update
