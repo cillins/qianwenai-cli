@@ -1,6 +1,6 @@
 # 发布 qianwenai-cli
 
-[发布工作流](../.github/workflows/release.yml)只对 `cillins/qianwenai-cli` 的版本标签执行发布。推送 `main` 不发版。手动运行只做检查和 npm 预演，不能发布。GitHub Release 沿用私有仓库的访问权限，npm 上的无作用域包 `qianwenai-cli` 是公开的。发布前请检查将随包公开的 CLI、技能、README、许可证、NOTICE 和包元数据。
+[发布工作流](../.github/workflows/release.yml)只对 `cillins/qianwenai-cli` 的版本标签执行发布。推送 `main` 不发版。手动运行只做检查和 npm 预演。仓库已公开，任何人都可以下载正式发布的 GitHub Release 附件。npm 包 `qianwenai-cli` 也按公开包发布。发布前请检查 CLI、技能、README、许可证、NOTICE 和包元数据，并确认日志中没有凭证或个人信息。
 
 ## 先演练
 
@@ -64,4 +64,4 @@ git push origin "refs/tags/v$version"
 npm trust github qianwenai-cli --repo cillins/qianwenai-cli --file release.yml --allow-publish
 ```
 
-新建信任配置后，[npm 要求在两天内完成首次 OIDC 发布](https://docs.npmjs.com/trusted-publishers/)。若近期没有下一版，可等到准备发版再建。用过临时令牌时，首发后删除 GitHub 的 `NPM_TOKEN` 并在 npm 吊销。工作流通过 GitHub 托管运行器的短期身份发布，不需要长期写入令牌。仓库为私有时关闭 npm provenance。
+新建信任配置后，[npm 要求在两天内完成首次 OIDC 发布](https://docs.npmjs.com/trusted-publishers/)。若近期没有下一版，可等到准备发版再建。用过临时令牌时，首发后删除 GitHub 的 `NPM_TOKEN` 并在 npm 吊销。工作流通过 GitHub 托管运行器的短期身份发布，不需要长期写入令牌。当前工作流显式设置了 `--provenance=false`，不生成 npm 构建来源证明。
