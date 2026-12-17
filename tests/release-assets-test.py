@@ -87,8 +87,9 @@ class ReleaseAssets(unittest.TestCase):
             for name in skills:
                 self.assertEqual(archive.read(name), skills[name])
         with zipfile.ZipFile(io.BytesIO(assets[forge])) as archive:
-            self.assertEqual(len(archive.namelist()), 7)
-            self.assertNotIn(HELPER, archive.namelist())
+            full_only = {"qianwenai-usage", "qianwenai-payment", "qianwenai-cloud-deploy"}
+            expected = [path for path in skills if path.split("/")[0] not in full_only]
+            self.assertEqual(archive.namelist(), sorted(expected))
             for name in archive.namelist():
                 self.assertEqual(archive.read(name), skills[name])
         lines = [f"{hashlib.sha256(assets[n]).hexdigest()}  {n}\n"

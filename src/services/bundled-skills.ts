@@ -17,6 +17,11 @@ const forge = [
   'qianwenai-image-generation',
   'qianwenai-video-generation',
   'qianwenai-audio-tts',
+  'qianwenai-audio-asr',
+  'qianwenai-music-generation',
+  'qianwenai-3d-generation',
+  'qianwenai-task',
+  'qianwenai-docs',
   'qianwenai-ops-auth',
 ];
 const all = [...forge, 'qianwenai-usage', 'qianwenai-payment', 'qianwenai-cloud-deploy'];

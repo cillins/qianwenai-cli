@@ -28,6 +28,8 @@ const slug = '@qianwenai-cli/' + name;
 const packName = 'qianwenai-pack';
 const source = resolve('skills');
 const catalog = listBundledSkills();
+const forge = catalog.packs['qianwenai-forge-pack'];
+const full = catalog.packs[packName];
 
 describe('project skill suite', () => {
   let baseDir: string;
@@ -51,30 +53,48 @@ describe('project skill suite', () => {
     expect(unexpected).not.toHaveBeenCalled();
   });
   it('ships both sets of project skills without intercepting upstream names', () => {
-    const forge = catalog.packs['qianwenai-forge-pack'];
-    expect(new Set(forge).size).toBe(7);
-    expect(catalog.packs[packName]).toEqual([
-      ...forge,
-      name,
-      'qianwenai-payment',
-      'qianwenai-cloud-deploy',
-    ]);
+    expect(new Set(forge).size).toBe(12);
+    expect(full).toEqual([...forge, name, 'qianwenai-payment', 'qianwenai-cloud-deploy']);
+    expect(catalog.skills.map((skill) => skill.name)).toEqual(full);
     expect(bundledManifest('qianwen-forge-pack')).toBeUndefined();
     expect(bundledName('@qianwen-ai/qianwenai-deploy')).toBeUndefined();
     expect(bundledName('@another/' + name)).toBeUndefined();
     expect(() => bundledName('@qianwenai-cli/not-a-skill')).toThrow();
   });
+  it.each([
+    'qianwenai-audio-asr',
+    'qianwenai-music-generation',
+    'qianwenai-3d-generation',
+    'qianwenai-task',
+    'qianwenai-docs',
+  ])('installs %s directly and skips it on a subsequent Forge install', async (skillName) => {
+    expect(forge).toContain(skillName);
+    const qualified = '@qianwenai-cli/' + skillName;
+    const result = await installer.install({ baseDir, slug: skillName });
+    expect(result).toMatchObject({ slug: qualified, outcome: 'installed' });
+    expect((await installer.install({ baseDir, slug: qualified })).outcome).toBe('noop');
+    const pack = await packs.installPack({ packName: 'qianwenai-forge-pack', baseDir });
+    expect(pack.summary).toEqual({
+      installed: forge.length - 1,
+      changed: 0,
+      skipped: 1,
+      failed: 0,
+    });
+    expect(readFileSync(join(baseDir, skillName, 'SKILL.md'))).toEqual(
+      readFileSync(join(source, skillName, 'SKILL.md')),
+    );
+  });
   it('installs the Forge set, adds the other three and leaves the second full install untouched', async () => {
     const first = await packs.installPack({ packName: 'qianwenai-forge-pack', baseDir });
-    expect(first.summary.installed).toBe(7);
+    expect(first.summary.installed).toBe(forge.length);
     expect((await packs.installPack({ packName, baseDir })).summary).toEqual({
       installed: 3,
       changed: 0,
-      skipped: 7,
+      skipped: forge.length,
       failed: 0,
     });
     const before = readFileSync(skillMetaPath(join(baseDir, name)), 'utf8');
-    expect((await packs.installPack({ packName, baseDir })).summary.skipped).toBe(10);
+    expect((await packs.installPack({ packName, baseDir })).summary.skipped).toBe(full.length);
     expect(readFileSync(skillMetaPath(join(baseDir, name)), 'utf8')).toBe(before);
     const helper = 'qianwenai-cloud-deploy/scripts/check_release.py';
     expect(readFileSync(join(baseDir, helper))).toEqual(readFileSync(join(source, helper)));
@@ -101,7 +121,7 @@ describe('project skill suite', () => {
     symlinkSync(outside, join(baseDir, name), 'junction');
     const result = await packs.installPack({ packName, baseDir });
     expect(result.overallStatus).toBe('partial');
-    expect(result.summary).toMatchObject({ installed: 9, failed: 1 });
+    expect(result.summary).toMatchObject({ installed: full.length - 1, failed: 1 });
     expect(readFileSync(join(outside, 'SKILL.md'), 'utf8')).toBe('private skill');
     expect(readdirSync(outside)).toEqual(['SKILL.md']);
   });

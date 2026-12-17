@@ -35,7 +35,12 @@ try {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   assert.equal(data.version, pkg.version);
   assert.equal(data.source, 'bundled');
-  assert.equal(data.skills.length, 10);
+  const skillFiles = pkg.files.filter((file) => file.endsWith('/SKILL.md'));
+  assert.deepEqual(
+    data.skills.map(({ name }) => 'skills/' + name + '/SKILL.md').sort(),
+    skillFiles.sort(),
+  );
+  const forgeSize = data.packs['qianwenai-forge-pack'].length;
   assert.equal(
     pkg.files.some((file) => file.startsWith('.agents/')),
     false,
@@ -48,10 +53,15 @@ try {
   assert.equal(run(install(user)).outcome, 'noop');
   const full = ['pack-install', 'qianwenai-pack', '--dir', dest];
   const forge = run(['pack-install', 'qianwenai-forge-pack', '--dir', dest]);
-  assert.equal(forge.summary.installed, 7);
+  assert.equal(forge.summary.installed, forgeSize);
   const result = run(full);
-  assert.deepEqual(result.summary, { installed: 2, changed: 0, skipped: 8, failed: 0 });
-  assert.equal(run(full).summary.skipped, 10);
+  assert.deepEqual(result.summary, {
+    installed: data.skills.length - forgeSize - 1,
+    changed: 0,
+    skipped: forgeSize + 1,
+    failed: 0,
+  });
+  assert.equal(run(full).summary.skipped, data.skills.length);
   for (const skill of data.skills) {
     const file = join(skill.name, 'SKILL.md');
     assert.equal(
@@ -69,7 +79,7 @@ try {
   assert.equal(readFileSync(edited, 'utf8'), 'user edits');
   assert.equal(run(install('@qianwenai-cli/missing'), 1).error.code, 'SKILL_NOT_FOUND');
   console.log(
-    'Verified both offline packs, all 10 skill files, deployment helper, single installs, repeat installs and edit protection.',
+    `Verified both offline packs, all ${data.skills.length} skill files, deployment helper, single installs, repeat installs and edit protection.`,
   );
 } finally {
   rmSync(home, { recursive: true, force: true });

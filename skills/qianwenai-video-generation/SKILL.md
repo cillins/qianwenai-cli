@@ -1,6 +1,6 @@
 ---
 name: qianwenai-video-generation
-description: "用 qianwenai 和 HappyWan、万相 Wan 3.0（含 Prime）生成、编辑、延长视频，处理首尾帧和多素材参考，保存尾帧衔接分镜，查询或取回已有视频任务。"
+description: "用 qianwenai 和 HappyWan、万相 Wan 3.0（含 Prime）生成、编辑、延长视频，处理首尾帧和多素材参考，保存尾帧衔接分镜。只需查询已有任务或重试下载时优先用 qianwenai-task。"
 ---
 
 # 生成视频与衔接分镜

@@ -5,7 +5,7 @@
 - **对话与语音**　用 Qwen 回答问题、提取截图中的表格，把录音转成文字，或为文案合成旁白。
 - **图片与视频**　用 Qwen Image 生图或编辑图片，用万相 3.0 或 HappyWan 生成、编辑或延长视频。支持本地素材、首尾帧和多素材参考。
 - **模型与用量**　离线查看生图和视频模型支持的参数，登录后查询在线模型目录、用量、余额和账单。
-- **脚本与 Agent**　用 JSON 读取结果，按任务 ID 取回生成文件。仓库内置 [10 个中文技能](#agent-技能套件)，可以单独安装或整包安装。
+- **脚本与 Agent**　用 JSON 读取结果，按任务 ID 取回生成文件。仓库内置 [15 个中文技能](#agent-技能套件)，可以单独安装或整包安装。
 
 [安装与运行](#安装与运行) · [授权方式](#授权方式) · [图片](#图片生成与编辑) · [视频](#视频生成与参考素材) · [本地素材](#本地素材与-token-plan) · [命令导航](#命令导航) · [常见问题](#常见问题)
 
@@ -335,12 +335,12 @@ qianwenai video generate "镜头掠过湖面" \
 
 ## Agent 技能套件
 
-从 v0.9.0 起，10 个中文技能的源文件统一维护在仓库根目录 [`skills/`](./skills/)。每个技能有独立的 `SKILL.md` 和所需的辅助文件。CLI 和 npm 包直接从这里读取。克隆仓库、构建 CLI 或运行 `skills list` 均不会将技能安装到本地 Agent。
+15 个中文技能统一维护在仓库根目录 [`skills/`](./skills/)。每个技能都有独立的 `SKILL.md`。CLI 和 npm 包直接从这里读取。克隆仓库、构建 CLI 或运行 `skills list` 均不会将技能安装到本地 Agent。
 
 | 内置包 | 成员 | 适用场景 |
 | --- | --- | --- |
-| `qianwenai-forge-pack` | 7 个 | 选模、文本、视觉、生图、视频、语音合成和鉴权 |
-| `qianwenai-pack` | 全部 10 个 | Forge 全部能力，另含用量账单、支付和云部署 |
+| `qianwenai-forge-pack` | 12 个 | 选模、文本、视觉、生图、视频、语音合成与转写、音乐、3D、任务查询、文档检索和鉴权 |
+| `qianwenai-pack` | 全部 15 个 | Forge 全部能力，另含用量账单、支付和云部署 |
 
 ### 按需安装到其他项目
 
@@ -353,7 +353,7 @@ mkdir -p "$skills_dir"
 qianwenai skills pack-install qianwenai-pack --dir "$skills_dir" --format json
 ```
 
-如果只需要 7 个常用技能或一个视频技能，保留上面的目录设置，改用以下任一条安装命令。
+如果只需要 Forge 包或单个技能，保留上面的目录设置，改用以下任一条安装命令。单独安装时可将示例中的技能名替换为下表任意一项。
 
 ```sh
 qianwenai skills pack-install qianwenai-forge-pack --dir "$skills_dir" --format json
@@ -366,18 +366,25 @@ qianwenai skills install @qianwenai-cli/qianwenai-video-generation --dir "$skill
 
 ### 技能与示例
 
-| 技能 | 可以这样说 |
-| --- | --- |
-| [qianwenai-model-selector](./skills/qianwenai-model-selector/SKILL.md) | 比较支持竖屏、首尾帧和 4K 的千问视频模型，先不生成。 |
-| [qianwenai-text](./skills/qianwenai-text/SKILL.md) | 用千问把这段会议记录整理成行动清单。 |
-| [qianwenai-vision](./skills/qianwenai-vision/SKILL.md) | 用千问把截图里的表格转为 CSV，标出看不清的格子。 |
-| [qianwenai-image-generation](./skills/qianwenai-image-generation/SKILL.md) | 用 Qwen Image 保留人物，换成夜景背景。 |
-| [qianwenai-video-generation](./skills/qianwenai-video-generation/SKILL.md) | 用 HappyWan 做两个连续分镜，保存第一段尾帧作为下一段首帧。 |
-| [qianwenai-audio-tts](./skills/qianwenai-audio-tts/SKILL.md) | 用千问把这段文案合成为旁白。 |
-| [qianwenai-ops-auth](./skills/qianwenai-ops-auth/SKILL.md) | 已网页登录，为什么生图仍提示 401？ |
-| [qianwenai-usage](./skills/qianwenai-usage/SKILL.md) | 查本月按量用量和费用最高的模型。 |
-| [qianwenai-payment](./skills/qianwenai-payment/SKILL.md) | 查可用余额和个人版月价，只询价。 |
-| [qianwenai-cloud-deploy](./skills/qianwenai-cloud-deploy/SKILL.md) | 离线检查应用 ZIP，给出阿里云部署方案和回退步骤。 |
+向加载了技能的 Agent 描述需求即可。点击技能名可查看完整说明和 CLI 命令。前 12 个技能包含在两个包中，最后 3 个仅在完整版中提供。
+
+| 技能 | 用途 | 触发示例 |
+| --- | --- | --- |
+| [qianwenai-model-selector](./skills/qianwenai-model-selector/SKILL.md) | 比较模型能力、参数和价格 | 哪些千问视频模型支持竖屏、首尾帧和 4K？先不生成。 |
+| [qianwenai-text](./skills/qianwenai-text/SKILL.md) | 文本问答、写作、摘要和翻译 | 用千问把这段会议记录整理成行动清单。 |
+| [qianwenai-vision](./skills/qianwenai-vision/SKILL.md) | 识别图片文字、表格和视频画面 | 用千问把截图里的表格转为 CSV，标出看不清的格子。 |
+| [qianwenai-image-generation](./skills/qianwenai-image-generation/SKILL.md) | Qwen Image 生图与编辑 | 用 Qwen Image 保留人物，换成夜景背景。 |
+| [qianwenai-video-generation](./skills/qianwenai-video-generation/SKILL.md) | 生成、编辑、延长视频和衔接分镜 | 用 HappyWan 生成两个分镜，把第一段尾帧用作下一段首帧。 |
+| [qianwenai-audio-tts](./skills/qianwenai-audio-tts/SKILL.md) | 把文字合成为语音 | 用千问把这段文案合成为旁白。 |
+| [qianwenai-audio-asr](./skills/qianwenai-audio-asr/SKILL.md) | 将录音文件或音频链接转成文字 | 用千问把 `meeting.wav` 转成中文逐字稿，保留原话。 |
+| [qianwenai-music-generation](./skills/qianwenai-music-generation/SKILL.md) | 用 Fun-Music 生成配乐、纯器乐或歌曲 | 用 Fun-Music 给旅行短片做一段木吉他配乐，不要人声。 |
+| [qianwenai-3d-generation](./skills/qianwenai-3d-generation/SKILL.md) | 从文字或单张图片生成 3D 模型 | 用 Tripo 把这张花瓶照片做成 3D 模型，纹理要精细。 |
+| [qianwenai-task](./skills/qianwenai-task/SKILL.md) | 按已有任务 ID 查进度、取回文件或转写结果 | 刚才的视频等超时了，用原任务 ID 下载到 `results/`，不要重新生成。 |
+| [qianwenai-docs](./skills/qianwenai-docs/SKILL.md) | 检索平台文档，核对 API 字段和用法 | 查千问文档中 HappyWan 返回尾帧的参数和结果字段，附原文链接。 |
+| [qianwenai-ops-auth](./skills/qianwenai-ops-auth/SKILL.md) | 登录、配置密钥和排查权限 | 已网页登录，为什么生图仍提示 401？ |
+| [qianwenai-usage](./skills/qianwenai-usage/SKILL.md) | 查询用量、账单、额度和订阅 | 查本月按量用量和费用最高的模型。 |
+| [qianwenai-payment](./skills/qianwenai-payment/SKILL.md) | 查询余额、充值或购买套餐 | 查可用余额和个人版月价，只询价。 |
+| [qianwenai-cloud-deploy](./skills/qianwenai-cloud-deploy/SKILL.md) | 检查发布包，规划和执行阿里云部署 | 离线检查应用 ZIP，给出阿里云部署方案和回退步骤。 |
 
 安装技能不会发起推理、充值、购买或部署。支付技能把查询、预览和确认下单分开。云部署技能可用 Python 3.9+ 在本地检查应用 ZIP，实际发布需获授权的阿里云账号、`aliyun` CLI 3.x、`ossutil` 2.x 及项目对应的资源编排模板或更新命令。`qianwenai` 本身没有 `deploy` 子命令。
 
