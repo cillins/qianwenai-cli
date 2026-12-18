@@ -35,6 +35,103 @@ const cases = [
   ['models capabilities', ['--model', '--output', '--format']],
   ['skills list', ['--format']],
   ['task get', ['--save-last-frame']],
+  ['rag list', ['--index-name', '--page', '--page-size', '--api-key', '--format']],
+  [
+    'rag create',
+    ['--name', '--description', '--file', '--file-id', '--wait', '--api-key', '--format'],
+  ],
+  [
+    'rag update',
+    ['--index-id', '--name', '--description', '--rerank-min-score', '--api-key', '--format'],
+  ],
+  ['rag delete', ['--index-id', '--yes', '--api-key', '--format']],
+  [
+    'rag monitor',
+    ['--index-id', '--period', '--from', '--to', '--details', '--api-key', '--format'],
+  ],
+  ['rag storage', ['--index-id', '--api-key', '--format']],
+  ['rag doc list', ['--index-id', '--page', '--page-size', '--api-key', '--format']],
+  ['rag doc add', ['--index-id', '--file', '--file-id', '--wait', '--api-key', '--format']],
+  ['rag doc delete', ['--index-id', '--doc-id', '--yes', '--api-key', '--format']],
+  ['rag doc status', ['--index-id', '--job-id', '--wait', '--api-key', '--format']],
+  ['rag service list', ['--page', '--page-size', '--api-key', '--format']],
+  [
+    'rag retrieve',
+    [
+      '--index-id',
+      '--query',
+      '--dense-top-k',
+      '--sparse-top-k',
+      '--rerank',
+      '--no-rerank',
+      '--rerank-model',
+      '--api-key',
+      '--format',
+    ],
+  ],
+  ['rag search', ['--agent-id', '--query', '--limit', '--api-key', '--format']],
+  [
+    'memory add',
+    [
+      '--user-id',
+      '--timestamp',
+      '--content',
+      '--messages',
+      '--library-id',
+      '--project-id',
+      '--schema-id',
+      '--metadata',
+      '--async',
+      '--wait',
+      '--skill-name',
+      '--skill-description',
+      '--skill-tag',
+      '--api-key',
+      '--format',
+    ],
+  ],
+  ['memory event', ['--event-id', '--wait', '--api-key', '--format']],
+  [
+    'memory list',
+    ['--user-id', '--library-id', '--project-id', '--page', '--page-size', '--api-key', '--format'],
+  ],
+  [
+    'memory search',
+    [
+      '--user-id',
+      '--query',
+      '--messages',
+      '--library-id',
+      '--project-id',
+      '--memory-type',
+      '--limit',
+      '--min-score',
+      '--rewrite',
+      '--no-rewrite',
+      '--rerank',
+      '--no-rerank',
+      '--plan',
+      '--api-key',
+      '--format',
+    ],
+  ],
+  ['memory update', ['--user-id', '--node-id', '--content', '--api-key', '--format']],
+  ['memory delete', ['--node-id', '--yes', '--api-key', '--format']],
+  [
+    'memory profile get',
+    ['--user-id', '--schema-id', '--library-id', '--detail', '--api-key', '--format'],
+  ],
+  [
+    'memory schema create',
+    ['--name', '--description', '--attributes', '--plan', '--api-key', '--format'],
+  ],
+  ['memory schema list', ['--page', '--page-size', '--api-key', '--format']],
+  ['memory schema get', ['--schema-id', '--api-key', '--format']],
+  [
+    'memory schema update',
+    ['--schema-id', '--name', '--description', '--plan', '--api-key', '--format'],
+  ],
+  ['memory schema delete', ['--schema-id', '--yes', '--api-key', '--format']],
   [
     'video generate',
     [
@@ -113,6 +210,6 @@ if (failures.length) {
 } else {
   const count = Array.from(commands.values()).reduce((n, flags) => n + flags.length, 0);
   console.log(
-    `Verified ${commands.size} commands and ${count} flags from the 1.13.0 CLI reference (video --image renamed to --first-frame), local media extensions, root help and login/logout aliases.`,
+    `Verified ${commands.size} commands and ${count} flags from the 1.13.0 CLI reference (video --image renamed to --first-frame), local media, RAG and memory extensions, root help and login/logout aliases.`,
   );
 }

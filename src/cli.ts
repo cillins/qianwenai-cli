@@ -21,10 +21,12 @@ import { registerConfigCommands } from './commands/config/index.js';
 import { registerDocsCommands } from './commands/docs/index.js';
 import { registerDoctorCommand } from './commands/doctor.js';
 import { registerImageCommands } from './commands/image/index.js';
+import { registerMemoryCommands } from './commands/memory/index.js';
 import { registerModel3dCommands } from './commands/model3d/index.js';
 import { registerModelsCommands as registerModelsCommandsImpl } from './commands/models/index.js';
 import { registerMusicCommands } from './commands/music/index.js';
 import { registerPluginCommands, registerInstalledPlugins } from './commands/plugin/index.js';
+import { registerRagCommands } from './commands/rag/index.js';
 import { registerSkillsCommands } from './commands/skills/index.js';
 import { registerSubscriptionCommands } from './commands/subscription/index.js';
 import { registerSupportCommands } from './commands/support/index.js';
@@ -650,6 +652,8 @@ function applyTopLevelHelpMetadata(program: Command): void {
   setTopLevelHelpMetadata(program, 'music', 'Core', 99);
   setTopLevelHelpMetadata(program, 'models', 'Core', 110);
   setTopLevelHelpMetadata(program, 'task', 'Core', 115);
+  setTopLevelHelpMetadata(program, 'rag', 'Core', 118);
+  setTopLevelHelpMetadata(program, 'memory', 'Core', 119);
   setTopLevelHelpMetadata(program, 'docs', 'Core', 120);
   setTopLevelHelpMetadata(program, 'skills', 'Core', 130);
 
@@ -701,6 +705,8 @@ export function createProgram(): Command {
   registerModel3dCommands(program);
   registerMusicCommands(program);
   registerTaskCommands(program);
+  registerRagCommands(program);
+  registerMemoryCommands(program);
   registerUsageCommandsWithMeta(program);
 
   // Billing & subscription

@@ -85,6 +85,156 @@ describe('isSubsequence', () => {
 // ── Tab completer ────────────────────────────────────────────────────
 
 describe('tabCompleter', () => {
+  it('distinguishes the memory, profile and schema commands', () => {
+    expect(getGhostSuffix('qianwenai mem')).toBe('ory');
+    expect(tabCompleter('memory profile ')[0]).toEqual(['get', '--help']);
+    expect(tabCompleter('memory profile get --u')[0]).toEqual(['--user-id']);
+    expect(tabCompleter('memory schema get --')[0]).not.toContain('--user-id');
+    expect(tabCompleter('memory schema delete --s')[0]).toEqual(['--schema-id']);
+    expect(tabCompleter('memory delete --n')[0]).toEqual(['--node-id']);
+    expect(tabCompleter('memory event --w')[0]).toEqual(['--wait']);
+  });
+
+  it('repeats project IDs and skill tags and keeps memory inputs mutually exclusive', () => {
+    const [messages] = tabCompleter('memory add --project-id p --messages=@chat.json --async ');
+    expect(messages).toContain('--project-id');
+    expect(messages).not.toContain('--content');
+    expect(messages).not.toContain('--skill-tag');
+    const [flags] = tabCompleter(
+      'memory add --project-id p --skill-tag=tag --content text --async ',
+    );
+    expect(flags).not.toContain('--project-id');
+    expect(flags).toContain('--skill-tag');
+    expect(flags).toContain('--wait');
+    expect(flags).not.toContain('--async');
+    expect(flags).not.toContain('--messages');
+    expect(tabCompleter('memory add --user-id ')[0]).toEqual([]);
+    expect(getGhostSuffix('memory add --content a')).toBe('');
+  });
+
+  it('completes @file paths only on Tab for memory JSON inputs', () => {
+    for (const arg of [
+      'add --messages',
+      'add --metadata',
+      'search --messages',
+      'schema create --attributes',
+    ]) {
+      const line = `memory ${arg} @package.j`;
+      expect(tabCompleter(line)).toEqual([['@package.json'], '@package.j']);
+      expect(getGhostSuffix(line)).toBe('');
+    }
+    expect(tabCompleter('memory add --content @package.j')[0]).toEqual([]);
+  });
+
+  it('repeats only multi-value memory filters and excludes the alternative search input', () => {
+    const [flags] = tabCompleter(
+      'memory search --messages=@chat.json --library-id lib --project-id p --memory-type=skill ',
+    );
+    expect(flags).toContain('--project-id');
+    expect(flags).toContain('--memory-type');
+    expect(flags).not.toContain('--library-id');
+    expect(flags).not.toContain('--query');
+    expect(flags).not.toContain('--messages');
+    expect(tabCompleter('memory search --query text ')[0]).not.toContain('--messages');
+    expect(tabCompleter('memory list --project-id p ')[0]).not.toContain('--project-id');
+    expect(tabCompleter('memory search --memory-type ')[0]).toEqual(['observation', 'skill']);
+    expect(getGhostSuffix('memory search --memory-type sk')).toBe('ill');
+  });
+
+  it('takes a timestamp value but treats profile detail as a switch', () => {
+    expect(tabCompleter('memory add --timestamp ')[0]).toEqual([]);
+    const [flags] = tabCompleter('memory profile get --detail ');
+    expect(flags).toContain('--library-id');
+    expect(flags).not.toContain('--detail');
+  });
+
+  it('scopes memory plans to search and schema writes', () => {
+    for (const path of ['memory search', 'memory schema create', 'memory schema update']) {
+      expect(tabCompleter(`${path} --plan `)[0]).toEqual(['Pro', 'Lite']);
+      expect(getGhostSuffix(`${path} --plan L`)).toBe('ite');
+    }
+    expect(tabCompleter('subscription status --plan ')[0]).toEqual(['token']);
+    expect(tabCompleter('memory schema get --')[0]).not.toContain('--plan');
+  });
+
+  it('keeps rewrite choices independent from reranking and plan selection', () => {
+    const [flags] = tabCompleter('memory search --rewrite --plan=Pro ');
+    expect(flags).not.toContain('--no-rewrite');
+    expect(flags).not.toContain('--rerank');
+    expect(flags).not.toContain('--no-rerank');
+    expect(flags).toContain('--min-score');
+    for (const flag of ['--rerank', '--no-rerank']) {
+      const [remaining] = tabCompleter(`memory search ${flag} `);
+      expect(remaining).not.toContain('--plan');
+      expect(remaining).not.toContain('--rerank');
+      expect(remaining).not.toContain('--no-rerank');
+      expect(remaining).toContain('--rewrite');
+    }
+  });
+
+  it('keeps document and service suggestions scoped to their RAG subcommands', () => {
+    expect(tabCompleter('qianwenai rag doc a')[0]).toEqual(['add']);
+    expect(getGhostSuffix('rag doc sta')).toBe('tus');
+    expect(tabCompleter('rag doc status --j')[0]).toEqual(['--job-id']);
+    expect(tabCompleter('rag service l')[0]).toEqual(['list']);
+    expect(tabCompleter('rag update --rerank')[0]).toEqual(['--rerank-min-score']);
+    expect(tabCompleter('rag delete --')[0]).not.toContain('--doc-id');
+    expect(tabCompleter('rag doc delete --')[0]).toContain('--doc-id');
+    for (const command of ['rag delete', 'rag doc delete']) {
+      expect(tabCompleter(`${command} --y`)[0]).toEqual(['--yes']);
+    }
+  });
+
+  it('offers monitor periods only for RAG monitoring and keeps storage options minimal', () => {
+    expect(tabCompleter('rag mon')[0]).toEqual(['monitor']);
+    expect(getGhostSuffix('rag stor')).toBe('age');
+    expect(tabCompleter('rag storage --')[0]).toEqual([
+      '--index-id',
+      '--api-key',
+      '--format',
+      '--help',
+    ]);
+    expect(tabCompleter('rag monitor --period ')[0]).toEqual(['1h', '6h', '24h', '7d', '30d']);
+    expect(tabCompleter('usage summary --period ')[0]).toContain('today');
+  });
+
+  it('keeps preset and explicit RAG monitoring intervals mutually exclusive', () => {
+    const [preset] = tabCompleter('rag monitor --period=7d ');
+    expect(preset).toContain('--details');
+    expect(preset).not.toContain('--from');
+    expect(preset).not.toContain('--to');
+    const [range] = tabCompleter('rag monitor --from 1780900000 ');
+    expect(range).toContain('--to');
+    expect(range).not.toContain('--period');
+    expect(tabCompleter('rag monitor --to=1781000000 ')[0]).not.toContain('--period');
+  });
+
+  it.each(['rag create', 'rag doc add'])(
+    'repeats file options and completes only local paths on Tab for %s',
+    (command) => {
+      const prefix = `${command} --file a.txt --file-id=abc --wait`;
+      const [flags] = tabCompleter(`${prefix} --`);
+      expect(flags).toContain('--file');
+      expect(flags).toContain('--file-id');
+      expect(flags).not.toContain('--wait');
+      const line = `${prefix} --file src/repl/completer.`;
+      expect(tabCompleter(line)).toEqual([['src/repl/completer.ts'], 'src/repl/completer.']);
+      expect(getGhostSuffix(line)).toBe('');
+      expect(tabCompleter(`${prefix} --file-id `)[0]).toEqual([]);
+    },
+  );
+
+  it('offers the supported knowledge rerankers and avoids contradictory flags', () => {
+    expect(tabCompleter('rag retrieve --rerank-model ')[0]).toEqual([
+      'qwen3-rerank',
+      'qwen3-rerank-hybrid',
+    ]);
+    expect(tabCompleter('rag retrieve --no-rerank ')[0]).not.toContain('--rerank-model');
+    expect(tabCompleter('rag retrieve --rerank-model qwen3-rerank ')[0]).not.toContain(
+      '--no-rerank',
+    );
+  });
+
   it('empty line → all top commands', () => {
     const [completions, partial] = tabCompleter('');
     expect(completions).toEqual(TOP_COMMANDS);

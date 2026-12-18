@@ -13,6 +13,7 @@ export const site = {
   csDataEndpoint: 'https://cs-data.qianwenai.com',
   authEndpoint: 'https://t.qianwenai.com',
   dashscopeEndpoint: 'https://dashscope.aliyuncs.com',
+  agentInfraEndpoint: 'https://maas.qianwenaiapi.com',
   dashscopeEndpointName: 'dashscope',
   tokenPlanEndpoint: 'https://token-plan.maas.qianwenaiapi.com',
   websiteUrl: 'www.qianwenai.com',

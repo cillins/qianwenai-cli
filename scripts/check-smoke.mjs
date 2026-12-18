@@ -10,9 +10,10 @@ const entry = process.argv[2]
   ? resolve(process.argv[2])
   : fileURLToPath(new URL('../dist/bin/qianwenai.js', import.meta.url));
 const mock = new URL('./mock-fetch.mjs', import.meta.url).href;
-function run(args, status = 0, env = {}) {
+function run(args, status = 0, env = {}, input) {
   const result = spawnSync(process.execPath, ['--import', mock, entry, ...args], {
     cwd: home,
+    input,
     env: { HOME: home, USERPROFILE: home, PATH: process.env.PATH, QIANWEN_KEYRING: 'no', ...env },
     encoding: 'utf8',
     timeout: 10_000,
@@ -46,6 +47,159 @@ try {
     .map((line) => JSON.parse(line));
   assert.equal(stream[0].delta, 'hello');
   assert.equal(stream.at(-1).meta.finish_reason, 'stop');
+  const rag = (...args) => JSON.parse(run(['rag', ...args, '--format', 'json'], 0, key));
+  writeFileSync(join(home, '售后手册.txt'), '售后手册');
+  const created = rag(
+    'create',
+    '--name',
+    '售后',
+    '--description',
+    '售后手册',
+    '--file',
+    '售后手册.txt',
+  );
+  assert.equal(created.index_id, 'kb-1');
+  assert.equal(created.job_id, 'job-1');
+  assert.deepEqual(created.file_ids, ['file_1']);
+  const indexId = rag('list').rows[0].id;
+  assert.equal(indexId, created.index_id);
+  const index = ['--index-id', indexId];
+  const updated = rag(
+    'update',
+    ...index,
+    '--name',
+    '售后与配送',
+    '--description',
+    '售后手册和发货须知',
+    '--rerank-min-score',
+    '0.25',
+  );
+  assert.equal(updated.index_id, indexId);
+  const storage = rag('storage', ...index);
+  assert.deepEqual(storage, {
+    index_id: indexId,
+    edition: 'standard',
+    storage: { used_gb: 1.5, limit_gb: 10, remaining_gb: 8.5, usage_percent: 15 },
+    request_id: 'monitor-1',
+  });
+  const summary = rag('monitor', ...index);
+  assert.deepEqual(summary.storage, storage.storage);
+  assert.deepEqual(summary.qps, {
+    peak_qps: 5,
+    total_requests: 30,
+    avg_qps_of_active_seconds: 2.5,
+  });
+  assert.equal('windows' in summary, false);
+  const report = rag('monitor', ...index, '--period', '7d', '--details');
+  assert.equal(Date.parse(report.to) - Date.parse(report.from), 7 * 86_400_000);
+  assert.deepEqual(report.windows, [
+    {
+      windowRange: Date.parse(report.from) / 1000,
+      windowRangeEnd: Date.parse(report.to) / 1000,
+      peakQpsInWindowRange: 5,
+      totalRequests: 30,
+      avgQpsOfActiveSeconds: 2.5,
+    },
+  ]);
+  const added = rag('doc', 'add', ...index, '--file-id', 'file_2');
+  assert.equal(added.index_id, indexId);
+  assert.equal(added.job_id, 'job-2');
+  const status = rag('doc', 'status', ...index, '--job-id', added.job_id, '--wait');
+  assert.equal(status.ingestion_status, 'COMPLETED');
+  const doc = rag('doc', 'list', ...index, '--page', '2', '--page-size', '1').rows[0];
+  assert.equal(doc.doc_id, 'file_2');
+  const retrieve = (...flags) =>
+    rag('retrieve', ...index, '--query', '期限', ...flags).nodes.map(({ text, metadata }) => [
+      text,
+      metadata.doc_name,
+    ]);
+  assert.deepEqual(retrieve(), [
+    ['七天内', '售后手册'],
+    ['三天内', '发货须知'],
+  ]);
+  assert.deepEqual(retrieve('--no-rerank'), [
+    ['三天内', '发货须知'],
+    ['七天内', '售后手册'],
+  ]);
+  const service = rag('service', 'list', '--page', '2', '--page-size', '5').rows[0];
+  assert.equal(service.agent_id, 'search-id');
+  const search = (...flags) =>
+    rag('search', '--agent-id', service.agent_id, '--query', '期限', ...flags).data;
+  assert.deepEqual(
+    search().nodes.map((n) => n.text),
+    ['七天内', '三天内'],
+  );
+  const limited = search('--limit', '1');
+  assert.deepEqual(
+    limited.nodes.map((n) => n.text),
+    ['七天内'],
+  );
+  assert.equal(limited.total, 2);
+  const deleteDoc = ['doc', 'delete', ...index, '--doc-id', doc.doc_id];
+  const deleteIndex = ['delete', ...index];
+  for (const args of [deleteDoc, deleteIndex]) {
+    const error = JSON.parse(run(['rag', ...args, '--format', 'json'], 4, key)).error;
+    assert.equal(error.code, 'INVALID_ARGUMENT');
+    assert.match(error.message, /--yes/);
+  }
+  const deletedDoc = rag(...deleteDoc, '--yes');
+  assert.equal(deletedDoc.index_id, indexId);
+  assert.equal(deletedDoc.doc_id, doc.doc_id);
+  assert.equal(rag(...deleteIndex, '--yes').index_id, indexId);
+  const memory = (args, input) =>
+    JSON.parse(run(['memory', ...args, '--format', 'json'], 0, key, input));
+  const user = ['--user-id', 'demo'];
+  const schema = ['--schema-id', 'schema-1'];
+  const event = memory(
+    [
+      'add',
+      ...user,
+      ...schema,
+      '--messages',
+      '-',
+      '--timestamp',
+      '1767225600',
+      '--async',
+      '--wait',
+    ],
+    JSON.stringify([{ role: 'user', content: '周报先列风险' }]),
+  );
+  assert.equal(event.submit_request_id, 'submit-1');
+  assert.equal(event.request_id, 'poll-1');
+  const remembered = event.events[0].result[0];
+  const found = memory(['search', ...user, '--query', '周报', '--limit', '3', '--plan', 'Lite']);
+  assert.deepEqual(found.memory_nodes, [remembered]);
+  const library = ['--library-id', 'lib-1'];
+  const scope = [...library, '--project-id', 'rule-1'];
+  const contextual = memory(
+    [
+      'search',
+      ...user,
+      ...scope,
+      '--project-id',
+      'rule-2',
+      '--messages',
+      '-',
+      '--memory-type',
+      'observation',
+    ],
+    JSON.stringify([
+      { role: 'assistant', content: '准备写周报。' },
+      { role: 'user', content: '先写什么？' },
+    ]),
+  );
+  assert.deepEqual(contextual.memory_nodes, memory(['list', ...user, ...scope]).memory_nodes);
+  assert.equal(contextual.memory_nodes[0].memory_node_id, remembered.memory_node_id);
+  const profile = memory(['profile', 'get', ...user, ...schema]);
+  assert.equal(profile.profile.attributes[0].value, remembered.content);
+  const detailed = memory(['profile', 'get', ...user, ...schema, ...library, '--detail']);
+  assert.equal(detailed.profile.attributes[0].value_items[0].value, remembered.content);
+  const node = ['--node-id', remembered.memory_node_id];
+  assert.equal(
+    memory(['update', ...user, ...node, '--content', '周报先列进展']).request_id,
+    'patch-1',
+  );
+  assert.equal(memory(['delete', ...node, '--yes']).success, true);
   const capabilities = ['models', 'capabilities', '--format', 'json'];
   const imageModels = [
     'qwen-image-3.0-pro',
@@ -224,7 +378,7 @@ try {
   run(['plugin', 'uninstall', 'hello-demo']);
   assert.deepEqual(JSON.parse(run(['plugin', 'list', '--format', 'json'])).plugins, []);
   console.log(
-    'Passed offline chat, streaming, Qwen Image generation, editing and model validation, Token Plan images, pay-as-you-go uploads, video usage, last frame downloads, quiet mode, auth status and plugin lifecycle.',
+    'Passed offline chat, streaming, memory extraction, search, profiles, updates and deletion, REST RAG knowledge base and document management, storage and QPS monitoring, service discovery, retrieval, search and reranking, Qwen Image generation, editing and model validation, Token Plan images, pay-as-you-go uploads, video usage, last frame downloads, quiet mode, auth status and plugin lifecycle.',
   );
 } finally {
   rmSync(home, { force: true, recursive: true });

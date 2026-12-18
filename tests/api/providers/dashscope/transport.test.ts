@@ -16,6 +16,7 @@
  * Only the network boundary is substituted; the transport's own request
  * composition and error normalization run for real.
  */
+import { getEventListeners } from 'node:events';
 import { describe, it, expect, vi } from 'vitest';
 import { DashScopeTransport } from '../../../../src/api/providers/dashscope/transport.js';
 import { CliError } from '../../../../src/utils/errors.js';
@@ -365,6 +366,37 @@ describe('DashScopeTransport', () => {
       });
       return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
     }
+
+    it('clears the idle timer when fetch fails before response headers arrive', async () => {
+      vi.useFakeTimers();
+      try {
+        const transport = makeTransport(async () => {
+          throw new TypeError('fetch failed');
+        });
+        const request = transport.requestRaw({ path: CHAT_PATH, stream: true });
+        await expect(request).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('retains at most one abort listener across chunks and none after the stream ends', async () => {
+      const chunks = Array.from({ length: 32 }, (_, i) => `data: ${i}\n\n`);
+      const fetchMock = vi.fn(async () => streamingResponse(chunks));
+      const response = await makeTransport(fetchMock).requestRaw({ path: CHAT_PATH, stream: true });
+      const signal = capturedInit(fetchMock).signal!;
+      const reader = response.body!.getReader();
+      const decoder = new TextDecoder();
+
+      for (const chunk of chunks) {
+        const { value } = await reader.read();
+        expect(decoder.decode(value)).toBe(chunk);
+        expect(getEventListeners(signal, 'abort').length).toBeLessThanOrEqual(1);
+      }
+      expect((await reader.read()).done).toBe(true);
+      expect(getEventListeners(signal, 'abort')).toHaveLength(0);
+    });
 
     it('does not abort a long stream as long as chunks keep arriving within the idle window', async () => {
       // Each chunk arrives after 15ms; the idle window is 40ms. A one-shot

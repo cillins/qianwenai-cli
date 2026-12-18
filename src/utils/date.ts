@@ -268,7 +268,7 @@ function startOfShanghaiDay(timestamp: number): number {
 }
 
 /** Parse a date/time written in Shanghai wall-clock time. */
-function parseShanghaiDateTime(value: string, endOfDate: boolean): number {
+export function parseShanghaiDateTime(value: string, endOfDate: boolean): number {
   const match = value.match(
     /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?)?$/,
   );

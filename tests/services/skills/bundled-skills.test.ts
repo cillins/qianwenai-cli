@@ -53,7 +53,8 @@ describe('project skill suite', () => {
     expect(unexpected).not.toHaveBeenCalled();
   });
   it('ships both sets of project skills without intercepting upstream names', () => {
-    expect(new Set(forge).size).toBe(12);
+    expect(new Set(forge).size).toBe(14);
+    expect(full).toHaveLength(17);
     expect(full).toEqual([...forge, name, 'qianwenai-payment', 'qianwenai-cloud-deploy']);
     expect(catalog.skills.map((skill) => skill.name)).toEqual(full);
     expect(bundledManifest('qianwen-forge-pack')).toBeUndefined();
@@ -67,6 +68,8 @@ describe('project skill suite', () => {
     'qianwenai-3d-generation',
     'qianwenai-task',
     'qianwenai-docs',
+    'qianwenai-rag',
+    'qianwenai-memory',
   ])('installs %s directly and skips it on a subsequent Forge install', async (skillName) => {
     expect(forge).toContain(skillName);
     const qualified = '@qianwenai-cli/' + skillName;
@@ -156,6 +159,14 @@ describe('project skill suite', () => {
 
 describe('bundled skill examples', () => {
   const cli = createProgram();
+  it('keeps README skill links and overview counts aligned with both packs', () => {
+    const readme = readFileSync(resolve('README.md'), 'utf8');
+    const links = [...readme.matchAll(/\(\.\/skills\/(qianwenai-[\w-]+)\/SKILL\.md\)/g)];
+    expect(links.map((match) => match[1])).toEqual(full);
+    const overview = readme.split('\n## ')[0];
+    expect(overview).toContain(`[${full.length} 个中文技能]`);
+    expect(overview).toContain(`**${forge.length} 个**`);
+  });
   it.each(catalog.skills)(
     'checks $name against registered commands and flags without running actions',
     ({ name, description }) => {

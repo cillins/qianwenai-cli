@@ -111,6 +111,174 @@ describe('completion install — fish rc filesystem safety', () => {
   });
 });
 
+describe('completion generate — memory', () => {
+  it.skipIf(process.platform === 'win32')(
+    'completes Bash memory options, including repeatable IDs and tags and distinct plans',
+    async () => {
+      const script = await generateScript('bash');
+      const result = execFileSync('bash', ['--norc', '--noprofile'], {
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH },
+        input: `${script}
+        suggest() {
+          COMP_WORDS=(qianwenai "$@")
+          COMP_CWORD=$((\${#COMP_WORDS[@]}-1))
+          _qianwenai
+          echo "\${COMPREPLY[*]}"
+        }
+        suggest mem
+        suggest memory profile g
+        suggest memory profile get --u
+        suggest memory schema get --
+        suggest memory schema delete --y
+        suggest memory add --project-id p --pr
+        suggest memory add --skill-tag t --skill-t
+        suggest memory add --ti
+        suggest memory profile get --d
+        suggest memory list --lib
+        suggest memory search --project-id p --pr
+        suggest memory search --mes
+        suggest memory search --memory-type ""
+        suggest memory search --memory-type observation --memory-type sk
+        suggest memory search --no-
+        suggest memory search --plan ""
+        suggest memory schema create --plan P
+        suggest memory schema update --plan L
+        suggest subscription status --plan ""
+        `,
+      });
+      expect(result.trim().split('\n')).toEqual([
+        'memory',
+        'get',
+        '--user-id',
+        '--schema-id --api-key --format --help',
+        '--yes',
+        '--project-id',
+        '--skill-tag',
+        '--timestamp',
+        '--detail',
+        '--library-id',
+        '--project-id',
+        '--messages',
+        'observation skill',
+        'skill',
+        '--no-rewrite --no-rerank',
+        'Pro Lite',
+        'Pro',
+        'Lite',
+        'token',
+      ]);
+    },
+  );
+
+  it('offers memory plans and nested commands in Zsh', async () => {
+    const script = await generateScript('zsh');
+    expect(script).toMatch(/== memory \]\]; then\s+compadd Pro Lite\s+else\s+compadd token/);
+    expect(script).toMatch(/== memory .*== profile .*== get .*--user-id --schema-id/);
+    expect(script).toMatch(/== memory && .*== search \]\]; then\s+compadd observation skill/);
+    expect(script).toMatch(/== memory .*== schema .*== create .*--attributes --plan/);
+  });
+
+  it('scopes Fish plans, flags and values to the matching command paths', async () => {
+    const script = await generateScript('fish');
+    for (const path of ['memory search', 'memory schema create', 'memory schema update']) {
+      expect(script).toContain(`_seen_path ${path}' -l plan -x -a 'Pro Lite'`);
+    }
+    expect(script).toContain("_seen_path memory profile get' -l user-id -x");
+    expect(script).toContain("_seen_path memory profile get' -l detail\n");
+    expect(script).toContain("_seen_path memory add' -l timestamp -x");
+    expect(script).toContain("_seen_path memory search' -l memory-type -x -a 'observation skill'");
+    expect(script).toContain("_seen_path memory event' -l wait\n");
+    expect(script).toContain("_seen_path memory list' -l format -x -a 'table json text'");
+    expect(script).toContain("_seen_path memory schema delete' -l yes\n");
+    expect(script).not.toMatch(/-n '__fish_seen_subcommand_from (?:list|search|support list)'/);
+    expect(script).toMatch(/_seen_path models list'\s+-l input/);
+    expect(script).toMatch(/_seen_path models search'\s+-l per-page/);
+  });
+});
+
+describe('completion generate — RAG', () => {
+  it.skipIf(process.platform === 'win32')(
+    'dispatches Bash completions to the right RAG command and repeats file options',
+    async () => {
+      const script = await generateScript('bash');
+      const result = execFileSync('bash', ['--norc', '--noprofile'], {
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH },
+        input: `${script}
+        suggest() {
+          COMP_WORDS=(qianwenai rag "$@")
+          COMP_CWORD=$((\${#COMP_WORDS[@]}-1))
+          _qianwenai
+          echo "\${COMPREPLY[*]}"
+        }
+        suggest doc st
+        suggest doc status --j
+        suggest service l
+        suggest service list --p
+        suggest doc delete --y
+        suggest monitor --index-id kb --period ""
+        suggest monitor --d
+        suggest storage --
+        for cmd in "create" "doc add"; do
+          suggest $cmd --file a.md --file-id abc --fi
+          suggest $cmd --file a.md --file package.j
+        done
+        `,
+      });
+      expect(result.trim().split('\n')).toEqual([
+        'status',
+        '--job-id',
+        'list',
+        '--page --page-size',
+        '--yes',
+        '1h 6h 24h 7d 30d',
+        '--details',
+        '--index-id --api-key --format --help',
+        '--file --file-id',
+        'package.json',
+        '--file --file-id',
+        'package.json',
+      ]);
+    },
+  );
+
+  it('offers RAG monitoring periods in Zsh and Fish', async () => {
+    const zsh = await generateScript('zsh');
+    expect(zsh).toMatch(/== rag && .* == monitor \]\]; then\s+compadd 1h 6h 24h 7d 30d/);
+    const fish = await generateScript('fish');
+    expect(fish).toContain("_seen_path rag monitor' -l period -x -a '1h 6h 24h 7d 30d'");
+    expect(fish).toContain("_seen_path rag storage' -l index-id");
+  });
+
+  it('limits Zsh file completion to RAG create and document add', async () => {
+    const lines = (await generateScript('zsh')).split('\n').filter((s) => s.includes('== rag ]]'));
+    const files = lines.filter((s) => s.includes('--file) _files'));
+    expect(files).toHaveLength(2);
+    expect(files.some((s) => s.includes('== create ]]'))).toBe(true);
+    expect(files.some((s) => s.includes('== doc ]]') && s.includes('== add ]]'))).toBe(true);
+    expect(lines.find((s) => s.includes('== status ]]'))).toContain('--job-id --wait');
+  });
+
+  it('distinguishes Fish file paths from IDs on both upload commands', async () => {
+    const script = await generateScript('fish');
+    for (const command of ['rag create', 'rag doc add']) {
+      expect(script).toContain(`_seen_path ${command}' -l file -r`);
+      expect(script).toContain(`_seen_path ${command}' -l file-id -x`);
+    }
+    expect(script).toContain("_seen_path rag doc delete' -l yes");
+    expect(script).toContain("_seen_path rag service list' -l page-size");
+  });
+
+  it('keeps subscription and docs flags out of Fish RAG status and search', async () => {
+    const script = await generateScript('fish');
+    expect(script).toContain("_seen_path subscription status' -l plan");
+    expect(script).toContain("_seen_path docs search' -l language");
+    expect(script).not.toContain("__fish_seen_subcommand_from subscription status'");
+    expect(script).not.toContain("__fish_seen_subcommand_from docs search'");
+  });
+});
+
 describe('completion generate — Qwen Image', () => {
   it.each(['bash', 'zsh', 'fish'])('%s offers the image models and sizes', async (shell) => {
     const script = await generateScript(shell);

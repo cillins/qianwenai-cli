@@ -6,6 +6,10 @@ const expectedImageModel = process.env.SMOKE_IMAGE_MODEL ?? 'qwen-image-3.0-pro'
 const planImage = process.env.SMOKE_PLAN_IMAGE;
 const frameUrl = 'https://mock.test/final.jpg?signature=a%2Fb&version=2';
 let planRequests = 0;
+let ragRequests = 0;
+const ragUpload = 'https://mock.oss-cn-beijing.aliyuncs.com/guide?Signature=offline';
+let ragUploaded = false;
+let memorySubmitted = false;
 const localFetch = globalThis.fetch;
 
 globalThis.fetch = async (url, opts) => {
@@ -35,6 +39,15 @@ globalThis.fetch = async (url, opts) => {
   if (String(url) === 'https://mock.test/export?id=2') return new Response('mov result');
   const endpoint = new URL(url);
   const headers = new Headers(opts.headers);
+  if (String(url) === ragUpload) {
+    assert.equal(opts.method, 'PUT');
+    assert.equal(opts.redirect, 'error');
+    assert.equal(headers.has('Authorization'), false);
+    assert.equal(headers.get('x-bailian-extra'), 'offline');
+    assert.deepEqual(Buffer.from(await opts.body.arrayBuffer()), readFileSync('售后手册.txt'));
+    ragUploaded = true;
+    return new Response(null, { status: 200 });
+  }
   if (planImage) {
     // Each Token Plan command makes one inference request, even if an upload error is caught.
     assert.equal(++planRequests, 1);
@@ -43,6 +56,231 @@ globalThis.fetch = async (url, opts) => {
     assert.equal(headers.has('X-DashScope-OssResourceResolve'), false);
   }
   assert.equal(headers.get('Authorization'), `Bearer ${expectedKey}`);
+  if (endpoint.origin === 'https://maas.qianwenaiapi.com') {
+    if (endpoint.pathname.startsWith('/api/v2/apps/memory/')) {
+      assert.equal(opts.redirect, 'error');
+      const body = opts.body && JSON.parse(opts.body);
+      const node = { memory_node_id: 'node-1', content: '周报先列风险' };
+      const event = { event_id: 'event-1', resource_type: 'observation' };
+      switch (opts.method + ' ' + endpoint.pathname.slice('/api/v2/apps/memory'.length)) {
+        case 'POST /add-async':
+          assert.equal(memorySubmitted, false);
+          memorySubmitted = true;
+          assert.deepEqual(body, {
+            user_id: 'demo',
+            messages: [{ role: 'user', content: node.content }],
+            profile_schema: 'schema-1',
+            timestamp: 1767225600,
+          });
+          return Response.json({ event_id: event.event_id, request_id: 'submit-1' });
+        case 'GET /events/event-1':
+          assert.equal(memorySubmitted, true);
+          assert.equal(body, undefined);
+          return Response.json({
+            request_id: 'poll-1',
+            events: [{ ...event, status: 'SUCCEEDED', result: [node] }],
+          });
+        case 'GET /memory_nodes':
+          assert.deepEqual(Object.fromEntries(endpoint.searchParams), {
+            user_id: 'demo',
+            memory_library_id: 'lib-1',
+            project_id: 'rule-1',
+          });
+          return Response.json({ memory_nodes: [node] });
+        case 'POST /memory_nodes/search':
+          if (body.messages?.length === 2) {
+            assert.deepEqual(body, {
+              user_id: 'demo',
+              memory_library_id: 'lib-1',
+              project_ids: ['rule-1', 'rule-2'],
+              memory_types: ['observation'],
+              messages: [
+                { role: 'assistant', content: '准备写周报。' },
+                { role: 'user', content: '先写什么？' },
+              ],
+            });
+            return Response.json({ memory_nodes: [node] });
+          }
+          assert.deepEqual(body, {
+            user_id: 'demo',
+            messages: [{ role: 'user', content: '周报' }],
+            top_k: 3,
+            plan_version: 'Lite',
+          });
+          return Response.json({ memory_nodes: [node] });
+        case 'GET /profile_schemas/schema-1/user_profile':
+          assert.equal(endpoint.searchParams.get('user_id'), 'demo');
+          if (endpoint.searchParams.get('need_detail') === 'true') {
+            assert.equal(endpoint.searchParams.get('memory_library_id'), 'lib-1');
+            const item = { item_id: 'item-1', status: 'ACTIVE', value: node.content };
+            return Response.json({
+              profile: { attributes: [{ name: '格式', value_items: [item] }] },
+            });
+          }
+          return Response.json({
+            profile: { attributes: [{ name: '格式', value: node.content }] },
+          });
+        case 'PATCH /memory_nodes/node-1':
+          assert.deepEqual(body, { user_id: 'demo', custom_content: '周报先列进展' });
+          return Response.json({ request_id: 'patch-1' });
+        case 'DELETE /memory_nodes/node-1':
+          assert.equal(body, undefined);
+          return new Response(null, { status: 204 });
+        default:
+          assert.fail('Unexpected memory operation');
+      }
+    }
+    if (endpoint.pathname.startsWith('/api/v1/connector/dash/')) {
+      assert.equal(opts.method, 'POST');
+      const body = JSON.parse(opts.body);
+      const reply = (data) => Response.json({ status: 200, code: 'Success', data });
+      switch (endpoint.pathname.split('/').pop()) {
+        case 'listCategory':
+          return reply({ categoryList: [{ categoryId: 'default-id', isDefault: true }] });
+        case 'applyFileUploadLease':
+          assert.equal(body.category, 'default-id');
+          assert.equal(body.fileName, '售后手册.txt');
+          return reply({
+            leaseId: 'test-lease',
+            param: {
+              method: 'PUT',
+              url: ragUpload,
+              headers: { 'x-bailian-extra': 'offline', 'Content-Type': 'text/plain' },
+            },
+          });
+        case 'addFile':
+          assert.ok(ragUploaded);
+          assert.equal(body.leaseId, 'test-lease');
+          return reply({ fileId: 'file_1' });
+        case 'describeFile':
+          assert.equal(body.fileId, 'file_1');
+          return reply({ status: 'PARSE_SUCCESS' });
+        default:
+          assert.fail('Unexpected data center operation');
+      }
+    }
+    const rerank = endpoint.pathname === '/api/v1/services/rerank/text-rerank/text-rerank';
+    assert.equal(++ragRequests, rerank ? 2 : 1);
+    const reply = (data) => Response.json({ code: 'Success', success: true, data });
+    if (opts.method === 'GET') {
+      assert.equal(opts.body, undefined);
+      const query = Object.fromEntries(endpoint.searchParams);
+      if (endpoint.pathname === '/api/v1/indices/rag/index/list') {
+        assert.deepEqual(query, { page_number: '1', page_size: '10' });
+        return reply({ rows: [{ id: 'kb-1', name: '售后' }] });
+      }
+      assert.equal(query.index_id, 'kb-1');
+      const doc = {
+        doc_id: 'file_2',
+        doc_name: '发货须知',
+        ingestion_id: 'job-2',
+        status: 'FINISH',
+      };
+      if (endpoint.pathname === '/api/v1/indices/rag/index/files') {
+        assert.equal(query.page_number, '2');
+        assert.equal(query.page_size, '1');
+        return reply({ page_number: 2, page_size: 1, total_count: 2, rows: [doc] });
+      }
+      assert.equal(endpoint.pathname, '/api/v1/indices/rag/index_job/status');
+      assert.equal(query.job_id, 'job-2');
+      return reply({ id: 'job-2', ingestion_status: 'COMPLETED', total_count: 1, rows: [doc] });
+    }
+    assert.equal(opts.method, 'POST');
+    const body = JSON.parse(opts.body);
+    if (endpoint.pathname === '/api/v1/indices/rag/index/create_v2') {
+      assert.ok(ragUploaded);
+      assert.equal(body.name, '售后');
+      assert.equal(body.description, '售后手册');
+      assert.equal(body.sourceType, 'DATA_CENTER_FILE');
+      assert.deepEqual(body.docIds, ['file_1']);
+      assert.deepEqual(body.dataSources, [{ sourceType: 'DATA_CENTER_FILE' }]);
+      return reply({ pipelineId: 'kb-1', ingestionId: 'job-1', status: 'PENDING' });
+    }
+    if (endpoint.pathname === '/api/v1/indices/rag/index/update') {
+      assert.deepEqual(body, {
+        id: 'kb-1',
+        name: '售后与配送',
+        description: '售后手册和发货须知',
+        rerankMinScore: 0.25,
+      });
+      return reply({ id: 'kb-1', updated_at: 1782191157000 });
+    }
+    if (endpoint.pathname === '/api/v1/indices/rag/index/monitor') {
+      const { startTimestamp, endTimestamp } = body;
+      assert.deepEqual(body, { indexId: 'kb-1', startTimestamp, endTimestamp });
+      assert.match(startTimestamp, /^\d{10}$/);
+      assert.match(endTimestamp, /^\d{10}$/);
+      const start = Number(startTimestamp);
+      const end = Number(endTimestamp);
+      assert.equal(end - start, process.argv.includes('7d') ? 7 * 86_400 : 86_400);
+      const window = {
+        windowRange: start,
+        windowRangeEnd: end,
+        peakQpsInWindowRange: 5,
+        totalRequests: 30,
+        avgQpsOfActiveSeconds: 2.5,
+      };
+      return Response.json({
+        code: 'Success',
+        status_code: 200,
+        request_id: 'monitor-1',
+        data: {
+          pipelineCommercialType: 'standard',
+          storageMonitorData: { indexStorageUsage: 1.5, indexStorageLimit: 10 },
+          qpsMonitorData: {
+            peakQps: 5,
+            totalRequests: 30,
+            avgQpsOfActiveSeconds: 2.5,
+            monitorData: [window],
+          },
+        },
+      });
+    }
+    if (endpoint.pathname === '/api/v1/indices/rag/index/job/create') {
+      assert.deepEqual(body, {
+        indexId: 'kb-1',
+        sourceType: 'DATA_CENTER_FILE',
+        docIds: ['file_2'],
+      });
+      return reply({ pipelineId: 'kb-1', ingestionId: 'job-2', status: 'PENDING' });
+    }
+    if (endpoint.pathname === '/api/v1/indices/rag/index/delete_file') {
+      assert.deepEqual(body, { index_id: 'kb-1', doc_ids: ['file_2'] });
+      return reply({ deleted: ['file_2'] });
+    }
+    if (endpoint.pathname === '/api/v1/indices/rag/index/delete') {
+      assert.deepEqual(body, { index_id: 'kb-1' });
+      return reply();
+    }
+    if (endpoint.pathname === '/api/v1/indices/rag/app/list') {
+      const filters = { agent_scene: 'search', agent_status: 'deployed' };
+      assert.deepEqual(body, { ...filters, page_number: 2, page_size: 5 });
+      const service = { agent_id: 'search-id', agent_name: '售后检索', ...filters };
+      return reply({ page_number: 2, page_size: 5, total_count: 6, rows: [service] });
+    }
+    const node = { text: '七天内', score: 0.6, metadata: { doc_name: '售后手册' } };
+    if (endpoint.pathname === '/api/v1/indices/rag/index/retrieve') {
+      assert.deepEqual(body, { index_id: 'kb-1', query: '期限', top_k: 100 });
+      const nodes = [{ text: '三天内', score: 0.8, metadata: { doc_name: '发货须知' } }, node];
+      return reply({ nodes });
+    }
+    if (rerank) {
+      assert.ok(!process.argv.includes('--no-rerank'), 'Unexpected rerank request');
+      assert.deepEqual(body, {
+        model: 'qwen3-rerank',
+        input: { query: '期限', documents: ['三天内', '七天内'] },
+        parameters: { top_n: 2, return_documents: false },
+      });
+      const results = [
+        { index: 1, relevance_score: 0.95 },
+        { index: 0, relevance_score: 0.1 },
+      ];
+      return Response.json({ output: { results }, request_id: 'rerank-1' });
+    }
+    assert.equal(endpoint.pathname, '/api/v1/indices/knowledge/search');
+    assert.deepEqual(body, { agent_id: 'search-id', query: '期限' });
+    return reply({ total: 2, nodes: [node, { text: '三天内', score: 0.4 }] });
+  }
   if (endpoint.pathname.startsWith('/api/v1/')) {
     if (endpoint.pathname === '/api/v1/uploads') {
       assert.equal(endpoint.searchParams.get('model'), expectedImageModel);

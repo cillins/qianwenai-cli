@@ -13,7 +13,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { Command } from 'commander';
 import { createProgram } from '../../src/cli.js';
-import { TOP_COMMANDS, SUBCOMMANDS } from '../../src/repl/completer.js';
+import { TOP_COMMANDS, SUBCOMMANDS, tabCompleter } from '../../src/repl/completer.js';
 import { registerCompletionCommand } from '../../src/commands/completion.js';
 import { runCommand } from '../helpers/run-command.js';
 
@@ -68,6 +68,23 @@ describe('completion command coverage', () => {
       }
     }
   });
+
+  it.each(['rag', 'memory'])(
+    'matches every %s group and leaf to its registered commands and flags',
+    (group) => {
+      function check(cmd: Command, path: string) {
+        const children = cmd.commands.filter((c) => !isHidden(c));
+        const flags = cmd.options.filter((o) => !o.hidden && o.long).map((o) => o.long);
+        const expected = [...children.map((c) => c.name()), ...flags, '--help'];
+        expect(tabCompleter(path + ' ')[0].sort(), path).toEqual(expected.sort());
+        for (const child of children) check(child, path + ' ' + child.name());
+      }
+      check(
+        commands.find((c) => c.name() === group)!,
+        group,
+      );
+    },
+  );
 
   for (const shell of ['zsh', 'bash', 'fish'] as const) {
     it(`${shell} completion offers every registered top-level command`, async () => {

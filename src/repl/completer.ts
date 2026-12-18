@@ -9,7 +9,17 @@
 
 import { readdirSync } from 'node:fs';
 import { sep } from 'node:path';
-import { extraGroups, extraCommands, extraFlags } from './extended-commands.js';
+import {
+  extraGroups,
+  extraCommands,
+  extraFlags,
+  memoryPlans,
+  memorySkillFlags,
+  memorySwitches,
+  memoryTypes,
+  ragFileFlags,
+  ragMonitorPeriods,
+} from './extended-commands.js';
 import chalk from 'chalk';
 import { site } from '../site.js';
 import { IMAGE_MODELS, IMAGE_SIZES } from '../services/image-capabilities.js';
@@ -386,7 +396,6 @@ export const FLAG_VALUES: Record<string, string[]> = {
   '--type': ['purchase', 'renew', 'upgrade'],
   '--source': ['official', 'custom'],
   '--language': ['en', 'zh'],
-  '--plan': ['token'],
   '--edition': ['all', 'individual', 'team'],
   '--billing-cycle': ['monthly', 'quarterly', 'yearly'],
   '--spec-type': ['standard', 'pro', 'max'],
@@ -401,6 +410,12 @@ export const FLAG_VALUES: Record<string, string[]> = {
 
 /** Per-command flag value overrides (takes precedence over FLAG_VALUES). */
 export const COMMAND_FLAG_VALUES: Record<string, Record<string, string[]>> = {
+  'rag monitor': { '--period': ragMonitorPeriods },
+  'rag retrieve': { '--rerank-model': ['qwen3-rerank', 'qwen3-rerank-hybrid'] },
+  'memory search': { '--plan': memoryPlans, '--memory-type': memoryTypes },
+  'memory schema create': { '--plan': memoryPlans },
+  'memory schema update': { '--plan': memoryPlans },
+  'subscription status': { '--plan': ['token'] },
   'models capabilities': {
     '--output': ['image', 'video'],
     '--model': [...IMAGE_MODELS, ...VIDEO_MODELS].map((m) => m.id),
@@ -477,7 +492,7 @@ export function fuzzyFilter(candidates: string[], partial: string): string[] {
 
 // ── Tab completer ─────────────────────────────────────────────────────
 
-function outputPaths(partial: string): string[] {
+function filePaths(partial: string): string[] {
   const split = Math.max(partial.lastIndexOf('/'), partial.lastIndexOf(sep)) + 1;
   const directory = partial.slice(0, split);
   const prefix = partial.slice(split);
@@ -492,7 +507,7 @@ function outputPaths(partial: string): string[] {
         return /\s/.test(path) ? `"${path}"` : path;
       });
   } catch {
-    // Output directories may not exist yet.
+    // The directory may not exist or be readable.
     return [];
   }
 }
@@ -522,16 +537,72 @@ function completeLine(line: string, includePaths: boolean): [string[], string] {
     return [fuzzyFilter([...TOKEN_PLAN_PURCHASE_TYPES], partial), partial];
   }
   const previous = rest.at(-1) ?? '';
+  const acceptsFiles = flags.includes('--file');
   if (
-    (key === 'video generate' || key === 'task get') &&
-    (previous === '--out' || previous === '--save-last-frame')
+    (acceptsFiles && previous === '--file') ||
+    ((key === 'video generate' || key === 'task get') &&
+      (previous === '--out' || previous === '--save-last-frame'))
   ) {
     // Only an explicit Tab should read the directory, never a ghost-text update.
-    return [includePaths ? outputPaths(partial) : [], partial];
+    return [includePaths ? filePaths(partial) : [], partial];
   }
+  if (acceptsFiles && previous === '--file-id') return [[], partial];
   const values = getFlagValues(key, previous);
   if (values) return [fuzzyFilter(values, partial), partial];
+  if (first === 'memory' && flags.includes(previous) && !memorySwitches.has(previous)) {
+    if (
+      includePaths &&
+      partial.startsWith('@') &&
+      ['--messages', '--metadata', '--attributes'].includes(previous)
+    ) {
+      return [filePaths(partial.slice(1)).map((path) => '@' + path), partial];
+    }
+    return [[], partial];
+  }
   const used = new Set(rest.map((token) => token.split('=', 1)[0]));
+  if (acceptsFiles) {
+    for (const flag of ragFileFlags) used.delete(flag);
+  }
+  if (key === 'rag monitor') {
+    if (used.has('--period')) {
+      used.add('--from');
+      used.add('--to');
+    } else if (used.has('--from') || used.has('--to')) {
+      used.add('--period');
+    }
+  }
+  if (key === 'rag retrieve') {
+    if (used.has('--rerank') || used.has('--rerank-model')) used.add('--no-rerank');
+    if (used.has('--no-rerank')) {
+      used.add('--rerank');
+      used.add('--rerank-model');
+    }
+  }
+  if (key === 'memory add') {
+    // Repeated project IDs require messages. Skill tags require direct content.
+    const content = used.has('--content') || memorySkillFlags.some((flag) => used.has(flag));
+    if (!content) used.delete('--project-id');
+    if (used.has('--messages')) {
+      used.add('--content');
+      for (const flag of memorySkillFlags) used.add(flag);
+    } else {
+      if (content) used.add('--messages');
+      used.delete('--skill-tag');
+    }
+  }
+  if (key === 'memory search') {
+    used.delete('--project-id');
+    used.delete('--memory-type');
+    for (const group of [
+      ['--query', '--messages'],
+      ['--rewrite', '--no-rewrite'],
+      ['--rerank', '--no-rerank', '--plan'],
+    ]) {
+      if (group.some((flag) => used.has(flag))) {
+        for (const flag of group) used.add(flag);
+      }
+    }
+  }
   if (key === 'video generate') {
     for (const flag of REPEATABLE_VIDEO_FLAGS) used.delete(flag);
     for (const [name] of VIDEO_SWITCHES) {

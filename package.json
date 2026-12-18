@@ -29,6 +29,8 @@
     "skills/qianwenai-3d-generation/SKILL.md",
     "skills/qianwenai-task/SKILL.md",
     "skills/qianwenai-docs/SKILL.md",
+    "skills/qianwenai-rag/SKILL.md",
+    "skills/qianwenai-memory/SKILL.md",
     "skills/qianwenai-ops-auth/SKILL.md",
     "skills/qianwenai-usage/SKILL.md",
     "skills/qianwenai-payment/SKILL.md",

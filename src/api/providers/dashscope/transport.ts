@@ -16,7 +16,7 @@ export function paymentTier(token: string): 'payg' | 'tokenplan' | 'other' {
 
 export interface TransportRequest {
   path: string;
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   body?: unknown;
   headers?: Record<string, string>;
   timeoutMs?: number;
@@ -31,6 +31,8 @@ export interface TransportDeps {
   commandType: string;
   userAgent: string;
   fetchImpl?: typeof fetch;
+  /** Non-model endpoints use their own error codes, even for Token Plan keys. */
+  mapHttpError?: (error: NormalizedError, status: number, payload: unknown) => CliError;
 }
 
 // DashScope can wrap an HTTP error in an SSE "data:" frame when streaming was
@@ -86,6 +88,7 @@ export class DashScopeTransport {
   private readonly commandType: string;
   private readonly userAgent: string;
   private readonly fetchImpl: typeof fetch;
+  private readonly mapHttpError: TransportDeps['mapHttpError'];
 
   constructor(deps: TransportDeps) {
     this.baseUrl = deps.baseUrl.replace(/\/+$/, '');
@@ -94,6 +97,7 @@ export class DashScopeTransport {
     this.commandType = deps.commandType;
     this.userAgent = deps.userAgent;
     this.fetchImpl = deps.fetchImpl ?? globalThis.fetch;
+    this.mapHttpError = deps.mapHttpError;
   }
 
   async request<T>(req: TransportRequest): Promise<T> {
@@ -138,6 +142,7 @@ export class DashScopeTransport {
         signal: controller.signal,
       });
     } catch (error) {
+      stopTimer();
       const detail = controller.signal.aborted
         ? req.stream
           ? `Request stalled: the server sent no response for ${timeoutMs}ms (no data received). ` +
@@ -159,6 +164,7 @@ export class DashScopeTransport {
       const payload = await readErrorBody(response);
       const normalized = normalizeErrorBody(payload, response.status, response.statusText);
       stopTimer();
+      if (this.mapHttpError) throw this.mapHttpError(normalized, response.status, payload);
       if (
         (response.status === 403 || response.status === 404) &&
         paymentTier(this.token) === 'tokenplan'
@@ -198,21 +204,24 @@ export class DashScopeTransport {
     }
 
     const reader = source.getReader();
+    // Long SSE answers must not retain one abort listener per chunk.
+    async function readWithTimeout() {
+      let onAbort: () => void;
+      const aborted = new Promise<never>((_, reject) => {
+        onAbort = () => reject(new Error('Stream stalled (no data received in time)'));
+        if (signal.aborted) onAbort();
+        else signal.addEventListener('abort', onAbort, { once: true });
+      });
+      try {
+        return await Promise.race([reader.read(), aborted]);
+      } finally {
+        signal.removeEventListener('abort', onAbort!);
+      }
+    }
     const wrapped = new ReadableStream<Uint8Array>({
       async pull(controller) {
         try {
-          const abortPromise = new Promise<never>((_resolve, reject) => {
-            if (signal.aborted) {
-              reject(new Error(`Stream stalled (no data received in time)`));
-              return;
-            }
-            signal.addEventListener(
-              'abort',
-              () => reject(new Error(`Stream stalled (no data received in time)`)),
-              { once: true },
-            );
-          });
-          const { value, done } = await Promise.race([reader.read(), abortPromise]);
+          const { value, done } = await readWithTimeout();
           if (done) {
             stopTimer();
             controller.close();

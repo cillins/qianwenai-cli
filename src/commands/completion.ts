@@ -1,5 +1,5 @@
 // Modified for qianwenai-cli. Derived from QianWen CLI under Apache-2.0. See NOTICE.
-import { extraGroups, extraCompletions } from '../repl/extended-commands.js';
+import { bashFileCompletion, extraGroups, extraCompletions } from '../repl/extended-commands.js';
 import {
   COMMAND_FLAGS,
   COMMAND_FLAG_VALUES,
@@ -27,6 +27,9 @@ type ShellType = 'zsh' | 'bash' | 'fish';
 
 const imageModels = COMMAND_FLAG_VALUES['image generate']['--model'].join(' ');
 const imageSizes = COMMAND_FLAG_VALUES['image generate']['--size'].join(' ');
+const ragMonitorPeriods = COMMAND_FLAG_VALUES['rag monitor']['--period'].join(' ');
+const memoryPlans = COMMAND_FLAG_VALUES['memory search']['--plan'].join(' ');
+const memoryTypes = COMMAND_FLAG_VALUES['memory search']['--memory-type'].join(' ');
 const videoValues = COMMAND_FLAG_VALUES['video generate'];
 const videoModels = videoValues['--model'].join(' ');
 const videoModes = videoValues['--mode'].join(' ');
@@ -113,7 +116,13 @@ ${fnName}() {
     --edition)     compadd all individual team; return ;;
     --billing-cycle) compadd monthly quarterly yearly; return ;;
     --granularity) compadd day month; return ;;
-    --period)      compadd today yesterday week month last-month quarter year; return ;;
+    --period)
+      if [[ "\${words[2]}" == rag && "\${words[3]}" == monitor ]]; then
+        compadd ${ragMonitorPeriods}
+      else
+        compadd today yesterday week month last-month quarter year
+      fi
+      return ;;
     --shell)       compadd bash zsh fish; return ;;
     --input|--output|--modality) compadd text image audio video; return ;;
     --charge-type) compadd all postpaid prepaid; return ;;
@@ -124,7 +133,18 @@ ${fnName}() {
     --response-format) compadd url b64; return ;;
     --type)        compadd purchase renew upgrade; return ;;
     --source)      compadd official custom; return ;;
-    --plan)        compadd token; return ;;
+    --memory-type)
+      if [[ "\${words[2]}" == memory && "\${words[3]}" == search ]]; then
+        compadd ${memoryTypes}
+        return
+      fi ;;
+    --plan)
+      if [[ "\${words[2]}" == memory ]]; then
+        compadd ${memoryPlans}
+      else
+        compadd token
+      fi
+      return ;;
     --spec-type)   compadd standard pro max; return ;;
     --language)    compadd en zh; return ;;
     --status)      compadd 0 2xx 4xx 5xx; return ;;
@@ -834,9 +854,7 @@ function generateBashCompletion(): string {
     .join('|');
   const fileAndFlagCases = (key: 'video generate' | 'task get') =>
     `--out|--save-last-frame${key === 'video generate' ? '|' + videoPaths : ''})
-                local path
-                while IFS= read -r path; do COMPREPLY+=("$path"); done < <(compgen -f -- "$cur")
-                compopt -o filenames 2>/dev/null || true ;;
+                ${bashFileCompletion} ;;
               *)
                 local flag used
                 for flag in $(compgen -W "${COMMAND_FLAGS[key].join(' ')} -h --help" -- "$cur"); do
@@ -869,7 +887,9 @@ function generateBashCompletion(): string {
     --granularity)
       COMPREPLY=( $(compgen -W "day month" -- "$cur") ); return 0 ;;
     --period)
-      COMPREPLY=( $(compgen -W "today yesterday week month last-month quarter year" -- "$cur") ); return 0 ;;
+      local periods="today yesterday week month last-month quarter year"
+      if [[ "$cmd" == rag && "$sub" == monitor ]]; then periods="${ragMonitorPeriods}"; fi
+      COMPREPLY=( $(compgen -W "$periods" -- "$cur") ); return 0 ;;
     --shell)
       COMPREPLY=( $(compgen -W "bash zsh fish" -- "$cur") ); return 0 ;;
     --input|--output)
@@ -886,8 +906,14 @@ function generateBashCompletion(): string {
       COMPREPLY=( $(compgen -W "purchase renew upgrade" -- "$cur") ); return 0 ;;
     --source)
       COMPREPLY=( $(compgen -W "official custom" -- "$cur") ); return 0 ;;
+    --memory-type)
+      if [[ "$cmd" == memory && "$sub" == search ]]; then
+        COMPREPLY=( $(compgen -W "${memoryTypes}" -- "$cur") ); return 0
+      fi ;;
     --plan)
-      COMPREPLY=( $(compgen -W "token" -- "$cur") ); return 0 ;;
+      local plans="token"
+      if [[ "$cmd" == memory ]]; then plans="${memoryPlans}"; fi
+      COMPREPLY=( $(compgen -W "$plans" -- "$cur") ); return 0 ;;
     --spec-type)
       COMPREPLY=( $(compgen -W "standard pro max" -- "$cur") ); return 0 ;;
     --language)
@@ -1341,17 +1367,17 @@ complete -c ${cli} -n '__fish_seen_subcommand_from models; and __fish_seen_subco
 complete -c ${cli} -n '__fish_seen_subcommand_from models; and __fish_seen_subcommand_from capabilities' -l output -d 'Output type' -x -a 'image video'
 complete -c ${cli} -n '__fish_seen_subcommand_from models; and __fish_seen_subcommand_from capabilities' -l format -d 'Output format' -x -a 'table json text'
 
-complete -c ${cli} -n '__fish_seen_subcommand_from list'   -l input      -d 'Input modality'   -a 'text image audio video'
-complete -c ${cli} -n '__fish_seen_subcommand_from list'   -l output     -d 'Output modality'  -a 'text image audio video'
-complete -c ${cli} -n '__fish_seen_subcommand_from list'   -l all        -d 'Show all models'
-complete -c ${cli} -n '__fish_seen_subcommand_from list'   -l page      -d 'Page number'
-complete -c ${cli} -n '__fish_seen_subcommand_from list'   -l per-page  -d 'Models per page'
-complete -c ${cli} -n '__fish_seen_subcommand_from list'   -l verbose   -d 'Include extended details'
+complete -c ${cli} -n '${helperPrefix}_seen_path models list'   -l input      -d 'Input modality'   -a 'text image audio video'
+complete -c ${cli} -n '${helperPrefix}_seen_path models list'   -l output     -d 'Output modality'  -a 'text image audio video'
+complete -c ${cli} -n '${helperPrefix}_seen_path models list'   -l all        -d 'Show all models'
+complete -c ${cli} -n '${helperPrefix}_seen_path models list'   -l page      -d 'Page number'
+complete -c ${cli} -n '${helperPrefix}_seen_path models list'   -l per-page  -d 'Models per page'
+complete -c ${cli} -n '${helperPrefix}_seen_path models list'   -l verbose   -d 'Include extended details'
 complete -c ${cli} -n '__fish_seen_subcommand_from info'    -l model    -d 'Model ID'
 complete -c ${cli} -n '__fish_seen_subcommand_from info'    -l format   -d 'Output format' -a 'table json text'
-complete -c ${cli} -n '__fish_seen_subcommand_from search' -l page      -d 'Page number'
-complete -c ${cli} -n '__fish_seen_subcommand_from search' -l per-page  -d 'Models per page'
-complete -c ${cli} -n '__fish_seen_subcommand_from search' -l all       -d 'Return all results'
+complete -c ${cli} -n '${helperPrefix}_seen_path models search' -l page      -d 'Page number'
+complete -c ${cli} -n '${helperPrefix}_seen_path models search' -l per-page  -d 'Models per page'
+complete -c ${cli} -n '${helperPrefix}_seen_path models search' -l all       -d 'Return all results'
 
 # ── usage subcommands ─────────────────────────────────────────────────────────
 complete -c ${cli} -n '__fish_seen_subcommand_from usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -f
@@ -1447,8 +1473,8 @@ complete -c ${cli} -n '__fish_seen_subcommand_from subscription; and not __fish_
 complete -c ${cli} -n '__fish_seen_subcommand_from subscription; and not __fish_seen_subcommand_from status orders tokenplan' -a orders    -d 'List orders'
 complete -c ${cli} -n '__fish_seen_subcommand_from subscription; and not __fish_seen_subcommand_from status orders tokenplan' -a tokenplan -d 'Token Plan details'
 
-complete -c ${cli} -n '__fish_seen_subcommand_from subscription status' -l plan -d 'Filter by plan' -a 'token'
-complete -c ${cli} -n '__fish_seen_subcommand_from subscription status' -l format -d 'Output format' -a 'table json text'
+complete -c ${cli} -n '${helperPrefix}_seen_path subscription status' -l plan -d 'Filter by plan' -a 'token'
+complete -c ${cli} -n '${helperPrefix}_seen_path subscription status' -l format -d 'Output format' -a 'table json text'
 complete -c ${cli} -n '__fish_seen_subcommand_from subscription orders' -l from -d 'Start date'
 complete -c ${cli} -n '__fish_seen_subcommand_from subscription orders' -l to -d 'End date'
 complete -c ${cli} -n '__fish_seen_subcommand_from subscription orders' -l type -d 'Order type' -a 'purchase renew upgrade'
@@ -1483,7 +1509,7 @@ complete -c ${cli} -n '${helperPrefix}_seen_path subscription tokenplan seats' -
 complete -c ${cli} -n '__fish_seen_subcommand_from workspace; and not __fish_seen_subcommand_from list limit' -f
 complete -c ${cli} -n '__fish_seen_subcommand_from workspace; and not __fish_seen_subcommand_from list limit' -a list  -d 'List workspaces'
 complete -c ${cli} -n '__fish_seen_subcommand_from workspace; and not __fish_seen_subcommand_from list limit' -a limit -d 'Workspace limits'
-complete -c ${cli} -n '__fish_seen_subcommand_from workspace list'  -l format -d 'Output format' -a 'table json text'
+complete -c ${cli} -n '${helperPrefix}_seen_path workspace list'  -l format -d 'Output format' -a 'table json text'
 complete -c ${cli} -n '__fish_seen_subcommand_from workspace limit' -l format -d 'Output format' -a 'table json text'
 
 # ── support subcommands ──────────────────────────────────────────────────────
@@ -1495,24 +1521,24 @@ complete -c ${cli} -n '__fish_seen_subcommand_from support; and not __fish_seen_
 complete -c ${cli} -n '__fish_seen_subcommand_from support; and not __fish_seen_subcommand_from list view create reply close rate' -a close   -d 'Close ticket'
 complete -c ${cli} -n '__fish_seen_subcommand_from support; and not __fish_seen_subcommand_from list view create reply close rate' -a rate    -d 'Rate ticket'
 
-complete -c ${cli} -n '__fish_seen_subcommand_from support list' -l page -d 'Page number'
-complete -c ${cli} -n '__fish_seen_subcommand_from support list' -l page-size -d 'Items per page'
-complete -c ${cli} -n '__fish_seen_subcommand_from support list' -l format -d 'Output format' -a 'table json text'
+complete -c ${cli} -n '${helperPrefix}_seen_path support list' -l page -d 'Page number'
+complete -c ${cli} -n '${helperPrefix}_seen_path support list' -l page-size -d 'Items per page'
+complete -c ${cli} -n '${helperPrefix}_seen_path support list' -l format -d 'Output format' -a 'table json text'
 complete -c ${cli} -n '__fish_seen_subcommand_from support rate' -l rating -d 'Rating 1-5'
 complete -c ${cli} -n '__fish_seen_subcommand_from support rate' -l comment -d 'Optional comment'
 complete -c ${cli} -n '__fish_seen_subcommand_from support rate' -l format -d 'Output format' -a 'table json text'
-complete -c ${cli} -n '__fish_seen_subcommand_from support view create reply close' -l format -d 'Output format' -a 'table json text'
+complete -c ${cli} -n '${helperPrefix}_seen_path support; and __fish_seen_subcommand_from view create reply close' -l format -d 'Output format' -a 'table json text'
 
 # ── docs subcommands ─────────────────────────────────────────────────────────
 complete -c ${cli} -n '__fish_seen_subcommand_from docs; and not __fish_seen_subcommand_from search view' -f
 complete -c ${cli} -n '__fish_seen_subcommand_from docs; and not __fish_seen_subcommand_from search view' -a search -d 'Search docs'
 complete -c ${cli} -n '__fish_seen_subcommand_from docs; and not __fish_seen_subcommand_from search view' -a view   -d 'View doc page'
 
-complete -c ${cli} -n '__fish_seen_subcommand_from docs search' -l limit -d 'Page size'
-complete -c ${cli} -n '__fish_seen_subcommand_from docs search' -l page -d 'Page number'
-complete -c ${cli} -n '__fish_seen_subcommand_from docs search' -l language -d 'Language' -a 'en zh'
-complete -c ${cli} -n '__fish_seen_subcommand_from docs search' -l view -d 'View result at index'
-complete -c ${cli} -n '__fish_seen_subcommand_from docs search' -l format -d 'Output format' -a 'table json text'
+complete -c ${cli} -n '${helperPrefix}_seen_path docs search' -l limit -d 'Page size'
+complete -c ${cli} -n '${helperPrefix}_seen_path docs search' -l page -d 'Page number'
+complete -c ${cli} -n '${helperPrefix}_seen_path docs search' -l language -d 'Language' -a 'en zh'
+complete -c ${cli} -n '${helperPrefix}_seen_path docs search' -l view -d 'View result at index'
+complete -c ${cli} -n '${helperPrefix}_seen_path docs search' -l format -d 'Output format' -a 'table json text'
 complete -c ${cli} -n '__fish_seen_subcommand_from docs view' -l format -d 'Output format' -a 'table json text'
 
 # ── skills subcommands ────────────────────────────────────────────────────────

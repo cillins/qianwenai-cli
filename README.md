@@ -3,11 +3,13 @@
 `qianwenai` 是千问 AI 平台的命令行工具。你可以直接在终端里调用模型，也可以把这些命令用在脚本和 AI Agent 中。
 
 - **对话与语音**　用 Qwen 回答问题、提取截图中的表格，把录音转成文字，或为文案合成旁白。
+- **知识库**　创建和维护千问知识库，导入本地文档并跟踪进度，单库或跨库检索原文和出处，查看检索流量和索引存储用量。
+- **记忆库**　按用户保存和检索跨会话偏好，从指定对话提取事实记忆和用户画像，管理画像模板。
 - **图片与视频**　用 Qwen Image 生图或编辑图片，用万相 3.0 或 HappyWan 生成、编辑或延长视频。支持本地素材、首尾帧和多素材参考。
 - **模型与用量**　离线查看生图和视频模型支持的参数，登录后查询在线模型目录、用量、余额和账单。
-- **脚本与 Agent**　用 JSON 读取结果，按任务 ID 取回生成文件。完整版提供 [15 个中文技能](#agent-技能套件)，Forge 版包含其中 **12 个**。所有技能均可单独安装。
+- **脚本与 Agent**　用 JSON 读取结果，按任务 ID 取回生成文件。完整版提供 [17 个中文技能](#agent-技能套件)，Forge 版包含其中 **14 个**。所有技能均可单独安装。
 
-[安装与运行](#安装与运行) · [授权方式](#授权方式) · [图片](#图片生成与编辑) · [视频](#视频生成与参考素材) · [本地素材](#本地素材与-token-plan) · [命令导航](#命令导航) · [常见问题](#常见问题)
+[安装与运行](#安装与运行) · [授权方式](#授权方式) · [知识库](#知识库管理与检索) · [记忆库](#记忆库与用户画像) · [图片](#图片生成与编辑) · [视频](#视频生成与参考素材) · [本地素材](#本地素材与-token-plan) · [命令导航](#命令导航) · [常见问题](#常见问题)
 
 ## 安装与运行
 
@@ -50,6 +52,8 @@ qianwenai --help
 | 查看 CLI 支持的图像、视频参数和内置技能 | 离线可用 | `qianwenai models capabilities happywan`、`qianwenai skills list` |
 | 搜索官方文档和技能市场 | 联网，可匿名 | `qianwenai docs search "图像生成" --limit 3`、`qianwenai skills search image --limit 5` |
 | 对话、生成媒体、查询推理任务 | 推理 API Key | `qianwenai chat create "你好"`、`qianwenai task get TASK_ID` |
+| 管理和监控知识库、导入和检索文档 | 具有对应业务空间及操作权限的平台 API Key | `qianwenai rag list` |
+| 读写记忆、提取画像和管理模板 | 有记忆库访问权限的平台 API Key | `qianwenai memory list --user-id USER_ID` |
 | 查看在线模型目录、工作空间、用量和账单 | 千问平台网页登录 | `qianwenai models list`、`qianwenai usage summary --period month` |
 
 ### 用 API Key 调用模型
@@ -110,6 +114,198 @@ qianwenai subscription tokenplan status
 4. 用 `qianwenai auth status --format json` 验证结果。
 
 </details>
+
+## 知识库管理与检索
+
+`rag` 提供 13 个命令，通过 REST API 管理千问业务空间里的知识库、导入文档、检索原文和[查看监控与存储用量](#查看监控与存储用量)。使用具有相应权限的[平台 API Key](#用-api-key-调用模型)，无需网页登录或配置 MCP。默认网关为 `https://maas.qianwenaiapi.com`。查千问平台公开的开发文档请用 `docs search`。
+
+### 建库和导入文档
+
+已有知识库可直接用 [`rag list`](#查一个知识库) 找到 ID，跳过创建。新库采用标准版文档搜索，使用平台存储、`text-embedding-v4` 和 600 字符切片。**知识库从创建到删除按运行时长计费**，向量化、检索和重排等可能另计，详见[计费说明](https://platform.qianwenai.com/docs/agent-infra/rag/settings/billing)。
+
+```sh
+# 上传本地文件，建库并等待索引完成
+qianwenai rag create --name "售后" --file ./manual.pdf --wait --format json
+
+# 用返回的 index_id 替换 INDEX_ID，只修改指定的设置
+qianwenai rag update --index-id INDEX_ID --name "售后手册" --description "退换货与配送" --rerank-min-score 0.25
+
+# 追加两份本地文档，提交后返回 job_id
+qianwenai rag doc add --index-id INDEX_ID --file ./faq.md --file ./shipping.txt --format json
+
+# 查看任务进度和库内文档
+qianwenai rag doc status --index-id INDEX_ID --job-id JOB_ID --wait --format json
+qianwenai rag doc list --index-id INDEX_ID --page 1 --page-size 20 --format json
+```
+
+- **选择文件**　[`create`](https://platform.qianwenai.com/docs/api-reference/agent-infra/rag/search/create-index-v2) 和 [`doc add`](https://platform.qianwenai.com/docs/api-reference/agent-infra/rag/search/submit-job) 至少需要一个 `--file` 或 `--file-id`。两者均可重复，也可混用。仅导入指定的文件。
+- **本地上传**　`--file` 接受本地路径或 `file://` 地址。CLI 先检查整批文件，再逐个上传到千问数据中心的默认类目，注册并等待解析，每份文件最多等 10 分钟。已有数据中心文件可用 `--file-id FILE_ID` 跳过上传。确认资料允许上传后再执行。
+- **跟踪导入**　创建和追加默认在提交索引任务后返回 `index_id`、`job_id`、`file_ids` 和 `ingestion_status`。`doc status` 默认查询当前进度。三个命令均可加 `--wait` 等待索引完成，最多 5 分钟。CLI 会检查各文档的状态，部分失败也会以非零退出码结束。等待超时不会取消云端任务，保留 ID 继续查询，避免重复建库或上传。
+- **修改设置**　[`update`](https://platform.qianwenai.com/docs/api-reference/agent-infra/rag/kb/update-index) 至少指定名称、描述或重排序最低分数（0–1）中的一项。名称为 1–20 个字母、汉字、数字或 `:_-.` 中的字符。建库时未传描述则沿用名称。
+
+### 删除文档或知识库
+
+先用 `rag doc list` 核对 `rows[].doc_id`，用 `rag list` 核对 `rows[].id`。**以下是两个独立的不可逆操作，按需选用。** 缺少 `--yes` 时 CLI 会在本地拒绝执行。
+
+```sh
+# 仅从指定知识库移除这份文档及关联切片
+qianwenai rag doc delete --index-id INDEX_ID --doc-id DOC_ID --yes
+
+# 删除整个知识库及库内全部文档、切片和索引
+qianwenai rag delete --index-id INDEX_ID --yes
+```
+
+#### 删除后的注意事项
+
+- **文档列表可能短暂滞后。** 本次联调中，`rag doc delete` 的 `deleted` 已包含目标 ID，紧接着执行 `rag doc list` 仍能看到该文档，约 1 秒后复查才消失。实际同步时间可能不同。
+- **只重试查询，避免重复删除。** 如果 `deleted` 未列出目标 ID，或列表仍有旧记录，稍等片刻再用 `rag doc list --index-id INDEX_ID --format json` 按 `rows[].doc_id` 复查。确认文档已移除前，记得检查所有分页。
+- 两个删除命令都不会主动删除数据中心源文件或关联服务。平台自动创建的服务在删库后可能仍然存在。需要清理时，先核对服务的绑定关系。
+
+### 查一个知识库
+
+先用 `rag list` 找到目标库，把 `INDEX_ID` 换成返回的知识库 ID。检索前请确认该库已有解析完成的文档。
+
+```sh
+qianwenai rag list
+qianwenai rag list --index-name "售后" --page 1 --page-size 10 --format json
+qianwenai rag retrieve --index-id INDEX_ID --query "退款申请期限"
+qianwenai rag retrieve --index-id INDEX_ID --query "退款申请期限" --no-rerank --format json
+qianwenai rag retrieve --index-id INDEX_ID --query "退款申请期限" --dense-top-k 20 --sparse-top-k 20 --rerank-model qwen3-rerank-hybrid --format json
+```
+
+`rag list` 通过[知识库列表接口](https://platform.qianwenai.com/docs/api-reference/agent-infra/rag/kb/list-indices)分页查询，默认从第 1 页开始，每页 10 条，最多 100 条。`--index-name` 匹配名称中包含的文本。JSON 中的 `rows[]` 包含知识库的 `id` 和 `name`。
+
+`rag retrieve` 返回 `nodes[]`，保留原文和来源。默认开启重排序，也可显式传 `--rerank`。
+
+- **默认检索**　CLI 先调用[单库检索接口](https://platform.qianwenai.com/docs/agent-infra/rag/integration/channels#rest-api)获取候选片段（`top_k=100`）。有命中时，再将查询和候选原文提交给 [`qwen3-rerank` 重排序接口](https://platform.qianwenai.com/docs/api-reference/rerank/dashscope-rerank)。`score` 是重排后的分数，`retrieval_score` 保留检索原分，`rerank` 记录排序模型和平台返回的请求 ID、用量。
+- **关闭重排**　`--no-rerank` 只请求检索，保留平台返回的顺序和分数，不能与 `--rerank-model` 同用。
+- **混合重排和分路召回**　选择 `--rerank-model qwen3-rerank-hybrid`，或将 `--dense-top-k`（语义）、`--sparse-top-k`（关键词）任一项从默认 100 调低时，CLI 采用[阿里云官方知识库技能](https://www.qianwenai.com/hub/skills/alibabacloud-bailian-rag-knowledgebase)使用的[百炼 REST 接口](https://github.com/aliyun/alibabacloud-aiops-skills/blob/master/skills/aiml/sfm/alibabacloud-bailian-rag-knowledgebase/scripts/retrieve.py)。请求直接发往 `https://dashscope.aliyuncs.com`，沿用同一 API Key，服务端在一次请求内按指定参数检索和排序。两路各接受 1–100。需确保该 Key 能在百炼访问对应知识库和模型。失败时 CLI 不会切换模型或网关重试。
+
+### 跨库检索
+
+先用 `rag service list` 查找已发布的[知识检索服务](https://platform.qianwenai.com/docs/api-reference/agent-infra/rag/knowledge/search)，核对 `rows[].pipeline_list` 中的关联库。把 `rows[].agent_id` 填到 `--agent-id`，`rag search` 会沿用该服务的检索范围和排序策略。三个列表命令都支持 `--page` 和 `--page-size`。
+
+```sh
+qianwenai rag service list --format json
+qianwenai rag search --agent-id SEARCH_ID --query "退货运费由谁承担" --format json
+qianwenai rag search --agent-id SEARCH_ID --query "退货运费由谁承担" --limit 5 --format json
+```
+
+`rag search` 默认输出服务返回的全部片段。可用 `--limit N` 按服务端排序只取前 N 条，N 必须是正整数。这个限制只在 CLI 本地生效，不改变服务的召回数量或排序策略。JSON 中的 `data.total` 保留服务端原值，实际输出条数以 `data.nodes` 的长度为准。
+
+JSON 中的 `data.nodes[]` 包含原文 `text`、分数 `score` 和来源信息 `metadata`。Agent 可以据此比较不同渠道的退货条款，回答时标注对应的文档名和页码。检索完成后，CLI 直接返回结果，不再调用模型生成回答。
+
+### 查看监控与存储用量
+
+先用 `rag list` 找到知识库 ID。`rag monitor` 一次返回检索统计和当前索引存储用量。只关心剩余空间时用 `rag storage`。两个命令都只读，调用同一个[知识库监控接口](https://platform.qianwenai.com/docs/api-reference/agent-infra/rag/kb/get-monitor)，无需连续执行。
+
+```sh
+# 最近 24 小时的请求总数、峰值 QPS、活跃秒平均 QPS，以及当前存储用量
+qianwenai rag monitor --index-id INDEX_ID
+
+# 最近 7 天的分时明细，含各时间段内成功、限流和失败的请求数
+qianwenai rag monitor --index-id INDEX_ID --period 7d --details --format json
+
+# 按北京时间查询指定日期，包含首尾两天
+qianwenai rag monitor --index-id INDEX_ID --from 2026-06-01 --to 2026-06-07
+
+# 仅查看当前索引的已用空间、容量上限、剩余空间（GB）和使用率
+qianwenai rag storage --index-id INDEX_ID --format json
+```
+
+- **时间范围**　`--period` 接受正整数加 `h` 或 `d`，默认 `24h`。也可以同时指定 `--from` 和 `--to`，支持日期、RFC 3339 时间和秒级 Unix 时间戳。两种方式互斥，最长 30 天，结束日期为今天时只统计到当前时刻。
+- **检索统计**　`qps.total_requests` 是请求总数，`peak_qps` 是峰值，`avg_qps_of_active_seconds` 只对有请求的秒取平均值。加 `--details` 时，JSON 的 `windows[]` 保留平台返回的各时间段明细。
+- **存储用量**　`storage` 下的 `used_gb`、`limit_gb`、`remaining_gb` 和 `usage_percent` 描述当前索引，查询历史检索流量时也一样。平台未提供的指标以 `null` 表示，真实的零值保留为 `0`。
+
+## 记忆库与用户画像
+
+`memory` 的 12 个命令通过[千问记忆库 REST API](https://platform.qianwenai.com/docs/api-reference/agent-infra/memory/overview)读写跨会话记忆。账号自带默认库。使用[平台 API Key](#用-api-key-调用模型)，将 `USER_ID` 换成业务系统中稳定、能区分用户的 ID（最多 64 个字符）。不同用户应使用不同 ID。
+
+**首次使用**　即使 `memory list` 和画像模板管理可用，写入和搜索仍可能返回 `403 ServiceNotOpened`。此时请到[千问记忆库控制台](https://platform.qianwenai.com/agent-infra/memory/list)确认该账号的服务开通状态。
+
+CLI 只提交命令中指定的内容，不会自动上传聊天记录。Agent 拿到记忆后自行判断是否适用于当前问题。写入、检索和存储可能产生费用，详见[计费说明](https://platform.qianwenai.com/docs/agent-infra/memory/reference/billing)。
+
+### 保存、查找和更正事实
+
+```sh
+# 直接保存一条已经确认的偏好
+qianwenai memory add --user-id USER_ID --content "周报先列风险，再列进展" --format json
+
+# 下次会话按语义检索，或分页核对全部记忆
+qianwenai memory search --user-id USER_ID --query "周报怎么写？" --limit 5 --min-score 0.3 --format json
+qianwenai memory list --user-id USER_ID --page 1 --page-size 20 --format json
+
+# 用 memory_nodes[].memory_node_id 更正指定记忆
+qianwenai memory update --user-id USER_ID --node-id NODE_ID --content "周报先列结论，再列风险" --format json
+```
+
+- **写入时间**　导入历史资料时给 `add` 加 `--timestamp 1767225600` 指定原始消息的 Unix 时间戳，单位为秒。同步和异步写入都支持，省略时使用服务端当前时间。传入多条消息时，时间戳适用于整次提交。
+- **写入结果**　`add` 返回的 `memory_nodes[].event` 可能是 `ADD`、`UPDATE` 或 `DELETE`。核对实际变更，避免重复提交。
+- **搜索参数**　`--query` 仍只需一段文本，CLI 将它放进 `messages` 数组。`--limit` 设置服务端最多返回的条数（1–100）。`--min-score` 设置最低相似度（0–1）。[Pro 在服务端过滤，Lite 忽略该参数](https://help.aliyun.com/zh/model-studio/memory/search-memory)，因此 Lite 由 CLI 对返回的候选按分数过滤，结果可能少于 `--limit`。
+- **搜索策略**　用 `--rewrite` 或 `--no-rewrite` 控制查询改写。默认使用 Pro，启用重排。`--plan Lite` 关闭重排。要单独用 `--rerank` 或 `--no-rerank` 时省略 `--plan`。
+
+### 按库、规则和记忆类型检索
+
+`add`、`list`、`search` 和 `profile get` 都支持 `--library-id`。写入自定义库后，查询时使用相同的库和用户 ID。[列表](https://help.aliyun.com/zh/model-studio/memory/list-memory)可以指定一个 `--project-id`（记忆规则 ID），[搜索](https://help.aliyun.com/zh/model-studio/memory/search-memory)可以重复传入多个规则 ID。创建库和配置规则请使用[千问控制台](https://platform.qianwenai.com/docs/agent-infra/memory/guide/create-memory)。
+
+```sh
+# 在指定库中分页查看某条规则的记忆
+qianwenai memory list --user-id USER_ID --library-id LIBRARY_ID --project-id RULE_ID --page 1
+
+# 同时检索两条规则下的事实和技能
+qianwenai memory search --user-id USER_ID --library-id LIBRARY_ID \
+  --project-id FACT_RULE_ID --project-id SKILL_RULE_ID \
+  --memory-type observation --memory-type skill --query "如何整理周报？" --format json
+
+# 利用前一轮问题理解“它”指什么，只检索，不写入
+printf '%s' '[{"role":"user","content":"我要写周报"},{"role":"assistant","content":"要查格式吗？"},{"role":"user","content":"它通常分几部分？"}]' | \
+  qianwenai memory search --user-id USER_ID --messages - --format json
+```
+
+- `--memory-type` 省略时默认搜索事实记忆（`observation`）。传 `skill` 只查技能记忆，重复传两种类型可同时检索。
+- `--query` 和 `--messages` 二选一。`--messages` 接受内联 JSON、`@文件路径` 或 `-` 读取标准输入。进入 CLI 交互模式后请使用前两种方式。
+- 按对话顺序传入 `user` 和 `assistant` 消息，正文可以是文本或由 `text`、`image_url` 组成的内容数组。搜索只发送消息角色、正文和图片地址，忽略导出记录中的调试字段和图片请求头。只有支持多模态的规则会解析图片。
+
+### 从对话异步提取记忆
+
+```sh
+# 仅传入获准保存的消息，保留返回的 event_id
+printf '%s' '[{"role":"user","content":"周报请控制在三条以内"}]' | \
+  qianwenai memory add --user-id USER_ID --messages - --async --format json
+
+# 查询原任务，等待本次提取完成
+qianwenai memory event --event-id EVENT_ID --wait --format json
+```
+
+- `--content`（最多 512 个字符）和 `--messages`（1–50 条）二选一。消息数组、`--metadata` 对象和下文的 `--attributes` 数组都接受内联 JSON、`@文件路径` 或 `-` 读取标准输入。每次仅一个参数可读标准输入。
+- 同步消息支持 `user` 和 `assistant` 文本。[异步写入](https://platform.qianwenai.com/docs/api-reference/agent-infra/memory/fragments/add-memory-async)还支持多模态内容和带 `tool_call_id` 的工具回复，传消息时可重复指定 `--project-id`。向技能记忆规则直接写入内容时，用 `--async --content`，同时提供 `--skill-name`、`--skill-description` 和可重复的 `--skill-tag`。
+- `add --async --wait` 可直接等待，最长 5 分钟。一次写入可能产生多项任务，`PENDING` 和 `RUNNING` 均表示尚未完成。请核对 `events[].status` 和 `events[].result`。等待超时或出现 `FAILED`、`UNRECORDED` 时命令以非零状态退出。用原事件 ID 执行 `memory event` 可查看每项状态，避免重复写入。
+
+### 管理画像模板和查询画像
+
+```sh
+qianwenai memory schema create --name "周报偏好" --attributes '[{"name":"篇幅","description":"用户希望周报包含几条要点"}]' --plan Lite --format json
+qianwenai memory schema list --format json
+qianwenai memory schema get --schema-id SCHEMA_ID --format json
+qianwenai memory schema update --schema-id SCHEMA_ID --description "记录周报篇幅偏好"
+
+# 将创建时返回的 profile_schema_id 用于提取和读取
+qianwenai memory add --user-id USER_ID --schema-id SCHEMA_ID --messages '[{"role":"user","content":"周报最多三条要点"}]' --async --wait --format json
+qianwenai memory profile get --user-id USER_ID --schema-id SCHEMA_ID --detail --format json
+```
+
+只有写入时指定 `--schema-id` 才会提取画像，可能需要[等待几秒](https://platform.qianwenai.com/docs/api-reference/agent-infra/memory/profiles/get-user-profile)才能查到。`schema update` 可修改名称、描述和后续写入的策略版本。
+
+`profile get` 默认读取 `profile.attributes[].value`。加 `--detail` 后可逐项查看 `value_items[]` 中的 `item_id`、`value` 和 `status`。暂无属性值时，文本输出显示 `—`，JSON 保留原始响应。
+
+### 删除记忆或画像模板
+
+**以下操作独立且不可逆。** 先用 `memory list` 或 `memory schema get` 核对目标，确认后按需执行一条。`memory delete` 只按节点 ID 删除。[删除画像模板](https://platform.qianwenai.com/docs/api-reference/agent-infra/memory/profiles/delete-schema)会同时清除所有用户在该模板下已提取的画像。
+
+```sh
+qianwenai memory delete --node-id NODE_ID --yes
+qianwenai memory schema delete --schema-id SCHEMA_ID --yes
+```
 
 ## 查看生图和视频模型能力
 
@@ -335,12 +531,22 @@ qianwenai video generate "镜头掠过湖面" \
 
 ## Agent 技能套件
 
-15 个中文技能统一维护在仓库根目录 [`skills/`](./skills/)。每个技能都有独立的 `SKILL.md`。CLI 和 npm 包直接从这里读取。克隆仓库、构建 CLI 或运行 `skills list` 均不会将技能安装到本地 Agent。
+17 个中文技能统一维护在仓库根目录 [`skills/`](./skills/)。每个技能都有独立的 `SKILL.md`。CLI 和 npm 包直接从这里读取。克隆仓库、构建 CLI 或运行 `skills list` 均不会将技能安装到本地 Agent。
 
 | 内置包 | 成员 | 适用场景 |
 | --- | --- | --- |
-| `qianwenai-forge-pack` | 12 个 | 选模、文本、视觉、生图、视频、语音合成与转写、音乐、3D、任务查询、文档检索和鉴权 |
-| `qianwenai-pack` | 全部 15 个 | Forge 全部能力，另含用量账单、支付和云部署 |
+| `qianwenai-forge-pack` | 14 个 | 选模、文本、视觉、生图、视频、语音合成与转写、音乐、3D、任务查询、文档检索、知识库、记忆库和鉴权 |
+| `qianwenai-pack` | 全部 17 个 | Forge 全部能力，另含用量账单、支付和云部署 |
+
+### 设计原则
+
+**CLI 提供数据和执行能力，Skill 指导工具使用，Agent 负责推理和决策。**
+
+- **CLI** 执行明确的操作，返回可复用的结果、来源和错误信息，供不同 Agent 和脚本使用。
+- **Skill** 说明何时选择哪条命令、需要哪些参数，以及如何解读和核对结果。
+- **Agent** 结合用户目标和上下文选择工具、判断证据是否充分、决定下一步并组织回答。
+
+例如，用户询问退款申请期限时，Agent 按 `qianwenai-rag` 的指引定位知识库、检索条款，再根据命中的原文作答并注明出处。这样可以避免重复推理和额外的生成费用。
 
 ### 按需安装到其他项目
 
@@ -366,7 +572,7 @@ qianwenai skills install @qianwenai-cli/qianwenai-video-generation --dir "$skill
 
 ### 技能与示例
 
-向加载了技能的 Agent 描述需求即可。点击技能名可查看完整说明和 CLI 命令。前 12 个技能包含在两个包中，最后 3 个仅在完整版中提供。
+向加载了技能的 Agent 描述需求即可。点击技能名可查看完整说明和 CLI 命令。前 14 个技能包含在两个包中，最后 3 个仅在完整版中提供。
 
 | 技能 | 用途 | 触发示例 |
 | --- | --- | --- |
@@ -381,6 +587,8 @@ qianwenai skills install @qianwenai-cli/qianwenai-video-generation --dir "$skill
 | [qianwenai-3d-generation](./skills/qianwenai-3d-generation/SKILL.md) | 从文字或单张图片生成 3D 模型 | 用 Tripo 把这张花瓶照片做成 3D 模型，纹理要精细。 |
 | [qianwenai-task](./skills/qianwenai-task/SKILL.md) | 按已有任务 ID 查进度、取回文件或转写结果 | 刚才的视频等超时了，用原任务 ID 下载到 `results/`，不要重新生成。 |
 | [qianwenai-docs](./skills/qianwenai-docs/SKILL.md) | 检索平台文档，核对 API 字段和用法 | 查千问文档中 HappyWan 返回尾帧的参数和结果字段，附原文链接。 |
+| [qianwenai-rag](./skills/qianwenai-rag/SKILL.md) | 管理知识库与文档、跟踪导入、检索原文、查看检索监控和存储用量 | 查售后库最近 7 天的峰值 QPS，看看索引还剩多少空间。 |
+| [qianwenai-memory](./skills/qianwenai-memory/SKILL.md) | 按用户和记忆库读写事实与技能记忆、跟踪异步提取、查询画像明细和管理模板 | 在千问记忆库中查找 u_42 对周报格式的偏好。 |
 | [qianwenai-ops-auth](./skills/qianwenai-ops-auth/SKILL.md) | 登录、配置密钥和排查权限 | 已网页登录，为什么生图仍提示 401？ |
 | [qianwenai-usage](./skills/qianwenai-usage/SKILL.md) | 查询用量、账单、额度和订阅 | 查本月按量用量和费用最高的模型。 |
 | [qianwenai-payment](./skills/qianwenai-payment/SKILL.md) | 查询余额、充值或购买套餐 | 查可用余额和个人版月价，只询价。 |
@@ -392,7 +600,7 @@ qianwenai skills install @qianwenai-cli/qianwenai-video-generation --dir "$skill
 
 | 功能 | 命令组 |
 | --- | --- |
-| 模型、资料和技能 | `models`、`docs`、`skills` |
+| 模型、知识库、记忆库、资料和技能 | `models`、`rag`、`memory`、`docs`、`skills` |
 | 模型推理 | `chat`、`image`、`video`、`audio`、`model3d`、`music`、`task` |
 | 身份和管理 | `auth`、`workspace`、`usage`、`billing`、`subscription`、`benefit` |
 | 工单、活动和扩展 | `support`、`yunqi`、`api`、`plugin` |
@@ -436,7 +644,7 @@ qianwenai plugin uninstall hello-demo
 
 只安装可信插件。插件和 CLI 在同一进程运行，能够访问凭证。修改本地源码后需重新安装。npm 插件仅支持官方命名空间。默认技能命令随客户端内置，可离线查看帮助，不单独列入已安装插件。显式安装官方 SkillsHub 插件后由它接管，卸载后恢复内置命令。
 
-改动源码后用 `npm run build` 重建，或用 `npm run dev` 监听改动。新增内置命令时，在 `src/commands/` 编写命令，业务逻辑放入 `src/services/`，在 `src/cli.ts` 注册。网络调用共用 `src/api/` 的适配器。补全配置在 `src/repl/` 和 `src/commands/completion.ts`。
+改动源码后用 `npm run build` 重建，或用 `npm run dev` 监听改动。新增能力时，先按[设计原则](#设计原则)区分工具操作和 Agent 决策。如果已有命令能提供所需数据，优先在 Skill 中说明用法。新增内置命令时，在 `src/commands/` 编写命令，业务逻辑放入 `src/services/`，在 `src/cli.ts` 注册。网络调用共用 `src/api/` 的适配器。补全配置在 `src/repl/` 和 `src/commands/completion.ts`。
 
 ```sh
 npm run typecheck
@@ -454,7 +662,7 @@ npm run check:upstream
 npm pack
 ```
 
-`check:skills` 在隔离目录禁用外网，校验内置技能的单项安装、整包安装、重复执行和冲突保护。`check:commands` 从构建产物读取帮助，离线核对官方基线的 64 个命令、258 项参数和本项目的扩展与改名，视频首帧按 `--first-frame` 检查。`check:smoke` 使用模拟网关验证构建产物的上传、生成、用量和离线查询等流程。单独运行 `npm run check:video` 可验证视频参考输入、模式切换与错误处理。`check:upstream` 在线读取官方文档，输出与 `scripts/cli-coverage.txt` 的语法差异，不执行下载内容。核对语义和测试后再更新清单。
+`check:skills` 在隔离目录禁用外网，校验内置技能的单项安装、整包安装、重复执行和冲突保护。`check:commands` 从构建产物读取帮助，离线核对官方基线的 64 个命令、258 项参数和本项目的扩展与改名，视频首帧按 `--first-frame` 检查。`check:smoke` 使用模拟网关验证构建产物的知识库和文档管理、检索监控与存储用量、服务发现、检索与重排、记忆读写和画像查询、上传、生成、用量和离线查询等流程。单独运行 `npm run check:video` 可验证视频参考输入、模式切换与错误处理。`check:upstream` 在线读取官方文档，输出与 `scripts/cli-coverage.txt` 的语法差异，不执行下载内容。核对语义和测试后再更新清单。
 
 版本号由本项目单独维护。`update` 和 `version --check` 查询 npm 上的 `qianwenai-cli`，不会自动安装。未查到版本时按无可用更新处理。云栖活动、账号权益、套餐及其他线上能力依赖平台开放情况。命令和参数检查无法验证真实账号权限、价格或业务结果。
 
