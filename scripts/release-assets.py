@@ -44,10 +44,11 @@ def read_file(path):
 def read_package(data, manifest):
     files = manifest["files"]
     require(manifest["bin"] == {"qianwenai": BIN, "qianwenai-cli": BIN}, "Unexpected bin mapping")
-    require({BIN, "NOTICE", HELPER} <= set(files) and len(files) == len(set(files)),
+    required = {BIN, "NOTICE", "skills.md", HELPER}
+    require(required <= set(files) and len(files) == len(set(files)),
             "Missing or duplicate package.json files")
     for name in files:
-        require(name in {BIN, "NOTICE", HELPER} or re.fullmatch(r"skills/qianwenai-[a-z0-9-]+/SKILL\.md", name),
+        require(name in required or re.fullmatch(r"skills/qianwenai-[a-z0-9-]+/SKILL\.md", name),
                 "Unexpected package.json files entry")
 
     expected = set(files) | {"README.md", "LICENSE", "package.json"}

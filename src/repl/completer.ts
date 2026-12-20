@@ -25,6 +25,7 @@ import {
 import chalk from 'chalk';
 import { site } from '../site.js';
 import { IMAGE_MODELS, IMAGE_SIZES } from '../services/image-capabilities.js';
+import { INIT_AGENTS } from '../services/init-target.js';
 import {
   VIDEO_DYNAMIC_RANGES,
   VIDEO_MODELS,
@@ -413,6 +414,7 @@ export const FLAG_VALUES: Record<string, string[]> = {
 /** Per-command flag value overrides (takes precedence over FLAG_VALUES). */
 export const COMMAND_FLAG_VALUES: Record<string, Record<string, string[]>> = {
   ...managedValues,
+  init: { '--agent': [...INIT_AGENTS] },
   'rag monitor': { '--period': ragMonitorPeriods },
   'rag retrieve': { '--rerank-model': ['qwen3-rerank', 'qwen3-rerank-hybrid'] },
   'memory search': { '--plan': memoryPlans, '--memory-type': memoryTypes },
@@ -495,12 +497,13 @@ export function fuzzyFilter(candidates: string[], partial: string): string[] {
 
 // ── Tab completer ─────────────────────────────────────────────────────
 
-function filePaths(partial: string): string[] {
+function filePaths(partial: string, directoriesOnly = false): string[] {
   const split = Math.max(partial.lastIndexOf('/'), partial.lastIndexOf(sep)) + 1;
   const directory = partial.slice(0, split);
   const prefix = partial.slice(split);
   try {
     return readdirSync(directory || '.', { withFileTypes: true })
+      .filter((entry) => !directoriesOnly || entry.isDirectory())
       .filter(
         ({ name }) => name.startsWith(prefix) && (!name.startsWith('.') || prefix.startsWith('.')),
       )
@@ -551,6 +554,9 @@ function completeLine(line: string, includePaths: boolean): [string[], string] {
     return [values ? fuzzyFilter(values, partial) : [], partial];
   }
   const acceptsFiles = flags.includes('--file');
+  if (key === 'init' && previous === '--dir') {
+    return [includePaths ? filePaths(partial, true) : [], partial];
+  }
   if (
     (acceptsFiles && previous === '--file') ||
     ((key === 'video generate' || key === 'task get') &&
@@ -573,6 +579,10 @@ function completeLine(line: string, includePaths: boolean): [string[], string] {
     return [[], partial];
   }
   const used = new Set(rest.map((token) => token.split('=', 1)[0]));
+  if (key === 'init' && (used.has('--check') || used.has('--upgrade'))) {
+    used.add('--check');
+    used.add('--upgrade');
+  }
   if (first === 'agent') {
     for (const flag of flags) {
       if (managedRepeatable(key, flag.slice(2))) used.delete(flag);

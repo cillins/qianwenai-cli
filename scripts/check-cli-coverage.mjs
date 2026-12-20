@@ -46,6 +46,7 @@ const agentCommands = readFileSync(new URL('./agent-coverage.txt', import.meta.u
 const cases = [
   ...agentCommands,
   ['', ['--format', '--quiet', '--version', '--help']],
+  ['init', ['--check', '--upgrade', '--skip-auth', '--agent', '--dir', '--format']],
   ['models capabilities', ['--model', '--output', '--format']],
   ['skills list', ['--format']],
   ['task get', ['--save-last-frame']],

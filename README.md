@@ -9,7 +9,38 @@
 - **模型与用量**　离线查看生图和视频模型支持的参数，登录后查询在线模型目录、用量、余额和账单。
 - **脚本与 Agent**　用 JSON 读取结果，按任务 ID 取回生成文件。完整版提供 [18 个中文技能](#agent-技能套件)，Forge 版包含其中 **15 个**。所有技能均可单独安装。
 
-[安装与运行](#安装与运行) · [授权方式](#授权方式) · [知识库](#知识库管理与检索) · [记忆库](#记忆库与用户画像) · [托管智能体](#managed-agent-托管智能体) · [图片](#图片生成与编辑) · [视频](#视频生成与参考素材) · [本地素材](#本地素材与-token-plan) · [命令导航](#命令导航) · [常见问题](#常见问题)
+[一句话初始化](#一句话初始化) · [安装与运行](#安装与运行) · [授权方式](#授权方式) · [知识库](#知识库管理与检索) · [记忆库](#记忆库与用户画像) · [托管智能体](#managed-agent-托管智能体) · [图片](#图片生成与编辑) · [视频](#视频生成与参考素材) · [本地素材](#本地素材与-token-plan) · [命令导航](#命令导航) · [常见问题](#常见问题)
+
+## 一句话初始化
+
+在目标项目打开能联网、能运行本地命令的 Agent，把下面这句话发给它。
+
+```text
+请阅读 https://raw.githubusercontent.com/cillins/qianwenai-cli/main/skills.md，帮我安装千问 CLI 和配套技能，打开设备授权链接或展示给我，并完成初始化。
+```
+
+Agent 会按 [初始化指南](./skills.md) 检查现有 CLI，缺少时从本仓库安装，在当前项目配置 18 个技能。需要登录时，你可以用手机打开链接并确认，Agent 再回到原机器完成验证。**网页登录用于管理账号，调用模型另需 API Key。** 初始化只检查密钥是否已配置，不消耗推理额度。无需把密钥发给 Agent。
+
+已有 CLI 时，可在目标项目根目录直接运行以下命令，按需要选择一条。
+
+```sh
+qianwenai init                         # 安装或同步技能，按需显示设备授权链接
+qianwenai init --check --format json   # 只读检查本地状态，不联网、不写文件
+qianwenai init --skip-auth             # 离线安装，跳过管理登录
+qianwenai init --upgrade               # 更新 CLI，再用新版同步技能
+```
+
+默认按当前会话和项目目录识别 Agent。可指定 `--agent codex`（`.agents/skills`）、`--agent claude`（`.claude/skills`）、`--agent cursor`（`.cursor/skills`）或 `--agent openclaw`（工作区 `skills`）。无法判断时使用 `generic`（`.agents/skills`）。`--dir <目录>` 优先，缺少的目录会自动创建。检查、重试和升级时沿用相同参数。安装后按需新开 Agent 会话。
+
+<details>
+<summary>如何判断初始化结果、完成授权和安全升级</summary>
+
+- **技能**　`skills.ready` 等于 `skills.total` 表示文件就绪。重复运行会跳过相同版本。遇到本地改动、其他来源或更新版本时，保留原文件并列入 `skills.failed`，本次跳过登录。只想装 Forge 版或单项技能，见[按需安装](#按需安装到其他项目)。
+- **登录**　普通 `init --format json` 返回 `auth.status`。若为 `pending`，打开 `auth.verification_url` 并确认，在原机器同一用户下执行 `qianwenai auth login --complete --timeout 180 --format json`。用 `qianwenai auth status --format json` 确认 `authenticated` 与 `server_verified` 均为 true。重复初始化会复用有效的待授权链接。
+- **检查**　`--check` 发现本地凭证时报告 `unverified`，没有时报告 `login_required`。技能缺失、待更新或冲突时退出码为 1，分别查看 `skills.missing`、`skills.outdated` 和 `skills.failed`。未登录或缺少 Key 本身不会让检查失败。`api_key` 仅返回 `configured` 或 `missing`。
+- **升级**　在终端执行 `init --upgrade`。源码安装只对本仓库干净的 `main` 分支快进并执行 `npm ci` 重建。npm 全局安装从本项目 GitHub Releases 获取正式版并核对 SHA-256。其他安装方式先用原包管理器升级，再执行 `init`。升级不能同时使用 `--check`。
+
+</details>
 
 ## 安装与运行
 
@@ -733,7 +764,7 @@ qianwenai skills install @qianwenai-cli/qianwenai-video-generation --dir "$skill
 | 模型推理 | `chat`、`image`、`video`、`audio`、`model3d`、`music`、`task` |
 | 身份和管理 | `auth`、`workspace`、`usage`、`billing`、`subscription`、`benefit` |
 | 工单、活动和扩展 | `support`、`yunqi`、`api`、`plugin` |
-| 本地工具 | `config`、`doctor`、`completion`、`version`、`update` |
+| 本地工具 | `init`、`config`、`doctor`、`completion`、`version`、`update` |
 
 每级命令都可加 `--help`，例如 `qianwenai video generate --help`。默认配置目录为 `~/.qianwenai/`。管理凭证优先写入系统钥匙串的 `qianwenai-cli` 服务，不可用时默认使用加密文件。与官方工具共用 API Key 环境变量，各自保存管理登录态。
 
@@ -791,7 +822,7 @@ npm run check:upstream
 npm pack
 ```
 
-`check:skills` 在隔离目录禁用外网，校验内置技能的单项安装、整包安装、重复执行和冲突保护。`check:commands` 从构建产物读取帮助，离线核对官方基线的 64 个命令、258 项参数和本项目的扩展与改名，视频首帧按 `--first-frame` 检查。`check:smoke` 使用模拟网关验证构建产物的知识库和文档管理、检索监控与存储用量、服务发现、检索与重排、记忆读写和画像查询、托管会话与事件订阅、上传、生成、用量和离线查询等流程。单独运行 `npm run check:video` 可验证视频参考输入、模式切换与错误处理。`check:upstream` 在线读取官方文档，输出与 `scripts/cli-coverage.txt` 的语法差异，不执行下载内容。核对语义和测试后再更新清单。
+`check:skills` 在隔离目录禁用外网，校验项目初始化、只读检查、内置技能的单项安装、整包安装、重复执行和冲突保护。`check:commands` 从构建产物读取帮助，离线核对官方基线的 64 个命令、258 项参数和本项目的扩展与改名，视频首帧按 `--first-frame` 检查。`check:smoke` 使用模拟网关验证构建产物的知识库和文档管理、检索监控与存储用量、服务发现、检索与重排、记忆读写和画像查询、托管会话与事件订阅、上传、生成、用量和离线查询等流程。单独运行 `npm run check:video` 可验证视频参考输入、模式切换与错误处理。`check:upstream` 在线读取官方文档，输出与 `scripts/cli-coverage.txt` 的语法差异，不执行下载内容。核对语义和测试后再更新清单。
 
 版本号由本项目单独维护。`update` 和 `version --check` 查询 npm 上的 `qianwenai-cli`，不会自动安装。未查到版本时按无可用更新处理。云栖活动、账号权益、套餐及其他线上能力依赖平台开放情况。命令和参数检查无法验证真实账号权限、价格或业务结果。
 

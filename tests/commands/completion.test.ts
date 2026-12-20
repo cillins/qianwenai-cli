@@ -111,6 +111,47 @@ describe('completion install — fish rc filesystem safety', () => {
   });
 });
 
+describe('completion generate — project setup', () => {
+  it.skipIf(process.platform === 'win32')('completes Bash targets and directories', async () => {
+    const script = await generateScript('bash');
+    const result = execFileSync('bash', ['--norc', '--noprofile'], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH },
+      input: `${script}
+      suggest() {
+        COMP_WORDS=(qianwenai "$@")
+        COMP_CWORD=$((\${#COMP_WORDS[@]}-1))
+        _qianwenai
+        echo "\${COMPREPLY[*]}"
+      }
+      suggest ini
+      suggest init --skip
+      suggest init --agent cla
+      suggest init --dir package.j
+      suggest init --dir sr
+      suggest plugin init --n
+      `,
+    });
+    expect(result.trim().split('\n')).toEqual([
+      'init',
+      '--skip-auth',
+      'claude',
+      '',
+      'src',
+      '--name',
+    ]);
+  });
+
+  it('scopes target and directory values to init in Zsh and Fish', async () => {
+    const zsh = await generateScript('zsh');
+    expect(zsh).toMatch(/== init .*--agent\) compadd -- .*codex .*--dir\) _files -\//);
+    const fish = await generateScript('fish');
+    expect(fish).toMatch(/_seen_path init' -l agent -x -a '.*cursor/);
+    expect(fish).toContain("_seen_path init' -l dir -x -a '(__fish_complete_directories)'");
+    expect(fish).toContain("_seen_path init' -l skip-auth");
+  });
+});
+
 describe('completion generate — managed agents', () => {
   it.each(['bash', 'zsh', 'fish'])('omits callback commands and flags in %s', async (shell) => {
     expect(await generateScript(shell)).not.toMatch(/\b(?:webhook|secret-out)\b/);

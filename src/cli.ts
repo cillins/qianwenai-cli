@@ -21,6 +21,7 @@ import { registerConfigCommands } from './commands/config/index.js';
 import { registerDocsCommands } from './commands/docs/index.js';
 import { registerDoctorCommand } from './commands/doctor.js';
 import { registerImageCommands } from './commands/image/index.js';
+import { registerInitCommand } from './commands/init.js';
 import { registerManagedAgentCommands } from './commands/agent/index.js';
 import { registerMemoryCommands } from './commands/memory/index.js';
 import { registerModel3dCommands } from './commands/model3d/index.js';
@@ -645,6 +646,7 @@ function setTopLevelHelpMetadata(
 }
 
 function applyTopLevelHelpMetadata(program: Command): void {
+  setTopLevelHelpMetadata(program, 'init', 'Core', 80);
   setTopLevelHelpMetadata(program, 'chat', 'Core', 90);
   setTopLevelHelpMetadata(program, 'image', 'Core', 95);
   setTopLevelHelpMetadata(program, 'video', 'Core', 96);
@@ -697,6 +699,7 @@ export function createProgram(): Command {
 
   // Register all command groups (logical grouping → alphabetical within group)
   // Identity & primary resources
+  registerInitCommand(program);
   registerApiCommands(program);
   registerAuthCommands(program);
   registerModelsCommands(program);

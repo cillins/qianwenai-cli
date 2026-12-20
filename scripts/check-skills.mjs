@@ -1,7 +1,16 @@
 // Exercise the real packaged binary from an unrelated directory, with networking disabled.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,12 +23,12 @@ const offline =
   encodeURIComponent(
     'import net from "node:net"; const deny=()=>process.exit(97); const original=globalThis.fetch; globalThis.fetch=(url,...args)=>/^(data|file):/.test(String(url))?original(url,...args):deny(); net.Socket.prototype.connect=deny;',
   );
-function run(args, status = 0) {
+function runCli(args, status = 0, cwd = home) {
   const result = spawnSync(
     process.execPath,
-    ['--import', offline, entry, 'skills', ...args, '--format', 'json'],
+    ['--import', offline, entry, ...args, '--format', 'json'],
     {
-      cwd: home,
+      cwd,
       env: { HOME: home, USERPROFILE: home, PATH: process.env.PATH, QIANWEN_KEYRING: 'no' },
       encoding: 'utf8',
       timeout: 10000,
@@ -28,6 +37,7 @@ function run(args, status = 0) {
   assert.equal(result.status, status, result.stderr || result.error?.message);
   return JSON.parse(result.stdout.trim() || result.stderr);
 }
+const run = (args, status) => runCli(['skills', ...args], status);
 try {
   const data = run(['list']);
   assert.equal(existsSync(join(home, '.agents')), false);
@@ -35,6 +45,14 @@ try {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   assert.equal(data.version, pkg.version);
   assert.equal(data.source, 'bundled');
+  const guide = readFileSync(resolve(entry, '../../../skills.md'), 'utf8');
+  assert.ok(guide.includes(`随包提供的 ${data.skills.length} 个技能`));
+  assert.ok(guide.includes('qianwenai auth login --complete --timeout 180 --format json'));
+  assert.ok(
+    readFileSync(join(root, 'README.md'), 'utf8').includes(
+      'https://raw.githubusercontent.com/cillins/qianwenai-cli/main/skills.md',
+    ),
+  );
   const skillFiles = pkg.files.filter((file) => file.endsWith('/SKILL.md'));
   assert.deepEqual(
     data.skills.map(({ name }) => 'skills/' + name + '/SKILL.md').sort(),
@@ -78,8 +96,43 @@ try {
   assert.equal(partial.items.find((i) => i.slug.endsWith('/' + user)).error.code, 'LOCAL_CHANGES');
   assert.equal(readFileSync(edited, 'utf8'), 'user edits');
   assert.equal(run(install('@qianwenai-cli/missing'), 1).error.code, 'SKILL_NOT_FOUND');
+
+  // No Agent markers or target flags. Initialization must stay inside the project.
+  const project = realpathSync(mkdtempSync(join(home, 'new project ')));
+  const init = (args, status) => runCli(['init', ...args], status, project);
+  const target = join(project, '.agents', 'skills');
+  const before = init(['--check'], 1);
+  assert.equal(before.version, pkg.version);
+  assert.equal(before.agent, 'generic');
+  assert.equal(before.dir, target);
+  assert.equal(before.auth.status, 'login_required');
+  assert.equal(before.api_key, 'missing');
+  assert.equal(before.skills.ready, 0);
+  assert.deepEqual(before.skills.missing.sort(), data.skills.map(({ name }) => name).sort());
+  assert.deepEqual(readdirSync(project), []);
+
+  const first = init(['--skip-auth']);
+  assert.equal(first.auth.status, 'skipped');
+  assert.equal(first.skills.installed, data.skills.length);
+  assert.equal(first.skills.ready, data.skills.length);
+  assert.deepEqual(readFileSync(join(target, helper)), readFileSync(join(root, 'skills', helper)));
+  const again = init(['--skip-auth']);
+  assert.equal(again.skills.installed, 0);
+  assert.equal(again.skills.updated, 0);
+  assert.equal(again.skills.ready, data.skills.length);
+  assert.equal(init(['--check']).skills.ready, data.skills.length);
+  assert.equal(existsSync(join(home, '.agents')), false);
+
+  const modified = join(target, user, 'SKILL.md');
+  writeFileSync(modified, 'project edits');
+  for (const flag of ['--check', '--skip-auth']) {
+    const conflict = init([flag], 1);
+    assert.equal(conflict.skills.ready, data.skills.length - 1);
+    assert.deepEqual(conflict.skills.failed, [{ name: user, code: 'LOCAL_CHANGES' }]);
+    assert.equal(readFileSync(modified, 'utf8'), 'project edits');
+  }
   console.log(
-    `Verified both offline packs, all ${data.skills.length} skill files, deployment helper, single installs, repeat installs and edit protection.`,
+    `Verified both offline packs, all ${data.skills.length} skill files, deployment helper, project init, read-only checks, repeat installs and edit protection.`,
   );
 } finally {
   rmSync(home, { recursive: true, force: true });

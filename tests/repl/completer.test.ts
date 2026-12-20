@@ -85,6 +85,18 @@ describe('isSubsequence', () => {
 // ── Tab completer ────────────────────────────────────────────────────
 
 describe('tabCompleter', () => {
+  it('completes project setup independently of plugin init', () => {
+    expect(tabCompleter('qianwenai ini')[0]).toEqual(['init']);
+    expect(tabCompleter('init --agent co')[0]).toEqual(['codex']);
+    expect(tabCompleter('init --agent op')[0]).toEqual(['openclaw']);
+    expect(tabCompleter('init --check ')[0]).not.toContain('--upgrade');
+    expect(tabCompleter('init --upgrade ')[0]).not.toContain('--check');
+    expect(tabCompleter('init --dir sr')[0]).toEqual(['src/']);
+    expect(tabCompleter('init --dir package.j')[0]).toEqual([]);
+    expect(getGhostSuffix('init --dir sr')).toBe('');
+    expect(tabCompleter('plugin init ')[0]).not.toContain('--agent');
+  });
+
   it.each(['events', 'stream'])(
     'completes session %s output switches without values',
     (command) => {

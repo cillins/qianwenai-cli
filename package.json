@@ -18,6 +18,7 @@
   "files": [
     "dist/bin/qianwenai.js",
     "NOTICE",
+    "skills.md",
     "skills/qianwenai-model-selector/SKILL.md",
     "skills/qianwenai-text/SKILL.md",
     "skills/qianwenai-vision/SKILL.md",

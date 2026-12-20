@@ -1,8 +1,10 @@
 import { managedFlags, managedSwitches, managedValues } from '../managed-agent.js';
+import { INIT_AGENTS } from '../services/init-target.js';
 
 /** New command paths shared by readline, Bash, Zsh and Fish. Only static tokens
  * belong here. Plugin metadata must never be interpolated into shell code. */
 export const extraGroups = {
+  init: 'Set up project skills and check authentication',
   api: 'Call OpenAPIs',
   rag: 'Manage and monitor knowledge bases, import documents and retrieve passages',
   memory: 'Manage long-term memories, user profiles and profile schemas',
@@ -68,6 +70,7 @@ export const memorySwitches = new Set([
 ]);
 export const extraFlags: Record<string, string[]> = {
   ...managedFlags,
+  init: ['--check', '--upgrade', '--skip-auth', '--agent', '--dir', '--format'],
   'rag list': ['--page', '--page-size', '--index-name', ...apiFlags],
   'rag create': ['--name', '--description', ...ragFileFlags, '--wait', ...apiFlags],
   'rag update': ['--index-id', '--name', '--description', '--rerank-min-score', ...apiFlags],
@@ -177,9 +180,12 @@ export const extraFlags: Record<string, string[]> = {
 };
 
 // Preserve filenames containing spaces as single completion candidates.
-export const bashFileCompletion = `local path
-                while IFS= read -r path; do COMPREPLY+=("$path"); done < <(compgen -f -- "$cur")
+function bashPathCompletion(mode: '-d' | '-f'): string {
+  return `local path
+                while IFS= read -r path; do COMPREPLY+=("$path"); done < <(compgen ${mode} -- "$cur")
                 compopt -o filenames 2>/dev/null || true`;
+}
+export const bashFileCompletion = bashPathCompletion('-f');
 
 function pathChecks(shell: 'bash' | 'zsh', parts: string[]): string {
   return parts
@@ -248,6 +254,11 @@ export function extraCompletions(shell: 'bash' | 'zsh' | 'fish', cli: string): s
           // Reusing the guard once keeps large groups from generating quadratic shell code.
           ...(children.length ? [`${prefix} -f -a '${children.join(' ')}'`] : []),
           ...flags.map((name) => {
+            if (key === 'init') {
+              if (name === '--agent') return `${prefix} -l agent -x -a '${INIT_AGENTS.join(' ')}'`;
+              if (name === '--dir') return `${prefix} -l dir -x -a '(__fish_complete_directories)'`;
+              if (name === '--format') return `${prefix} -l format -x -a 'table json text'`;
+            }
             if (parts[0] === 'agent' && !managedSwitches.has(name)) {
               const option = `${prefix} -l ${name.slice(2)}`;
               if (managedPathFlags.has(name)) return `${option} -r`;
@@ -271,15 +282,23 @@ export function extraCompletions(shell: 'bash' | 'zsh' | 'fish', cli: string): s
           }),
         ].join('\n');
       }
-      const fileCases =
-        parts[0] === 'rag' && flags.includes('--file')
-          ? `case "$prev" in --file) ${shell === 'bash' ? bashFileCompletion : '_files'}; return ;; --file-id) return 0 ;; esac; `
-          : '';
+      let valueCases = '';
+      if (key === 'init') {
+        const agents = INIT_AGENTS.join(' ');
+        const offer =
+          shell === 'bash'
+            ? `COMPREPLY=( $(compgen -W "${agents}" -- "$cur") )`
+            : `compadd -- ${agents}`;
+        const directories = shell === 'bash' ? bashPathCompletion('-d') : '_files -/';
+        valueCases = `case "$prev" in --agent) ${offer}; return ;; --dir) ${directories}; return ;; esac; `;
+      } else if (parts[0] === 'rag' && flags.includes('--file')) {
+        valueCases = `case "$prev" in --file) ${shell === 'bash' ? bashFileCompletion : '_files'}; return ;; --file-id) return 0 ;; esac; `;
+      }
       const words = [...children, ...flags, '--help'].join(' ');
       const checks = pathChecks(shell, parts);
       return shell === 'bash'
-        ? `  if [ "$COMP_CWORD" -gt ${parts.length} ] && ${checks}; then ${fileCases}COMPREPLY=( $(compgen -W "${words}" -- "$cur") ); return 0; fi`
-        : `  if (( CURRENT > ${parts.length + 1} )) && ${checks}; then ${fileCases}compadd -- ${words}; return; fi`;
+        ? `  if [ "$COMP_CWORD" -gt ${parts.length} ] && ${checks}; then ${valueCases}COMPREPLY=( $(compgen -W "${words}" -- "$cur") ); return 0; fi`
+        : `  if (( CURRENT > ${parts.length + 1} )) && ${checks}; then ${valueCases}compadd -- ${words}; return; fi`;
     })
     .join('\n');
 }

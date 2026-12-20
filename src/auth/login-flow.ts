@@ -4,7 +4,8 @@
  * based on the mode selected by AuthService.loginInit().
  * RFC 8628 protocol details are encapsulated in auth-client.ts.
  */
-import { existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync } from 'fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, unlinkSync } from 'fs';
 import { dirname } from 'path';
 import { createClient } from '../api/client.js';
 import { writeCredentials } from './credentials.js';
@@ -166,7 +167,20 @@ export function writePendingState(init: LoginInitResponse | LoginInitResult): vo
     auth_mode: 'auth_mode' in init ? init.auth_mode : init.code_verifier ? 'pkce' : 'device-flow',
     created_at: new Date().toISOString(),
   };
-  writeFileSync(filePath, JSON.stringify(state, null, 2), 'utf-8');
+  // This includes the polling token and possibly a PKCE verifier. Replace the old
+  // file atomically so readers never see partial state or inherit loose permissions.
+  const temporary = `${filePath}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(temporary, JSON.stringify(state, null, 2), { flag: 'wx', mode: 0o600 });
+    renameSync(temporary, filePath);
+  } catch (error) {
+    try {
+      unlinkSync(temporary);
+    } catch {
+      // Preserve the original write error.
+    }
+    throw error;
+  }
 }
 
 /** Read and validate pending login state. Returns null if missing or expired. */
