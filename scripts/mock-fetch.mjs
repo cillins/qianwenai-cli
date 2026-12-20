@@ -71,13 +71,24 @@ globalThis.fetch = async (url, opts) => {
           input: [{ type: 'message', role: 'user', content: [{ type: 'text', text: '检查报告' }] }],
         });
         return Response.json({ data: [{ id: 'event1' }] });
+      case 'GET ' + base + '/sessions/s1/events':
       case 'GET ' + base + '/sessions/s1/events/stream': {
+        assert.equal(endpoint.search, '', 'Event output flags must stay local');
+        const event = (type, data) => ({ type, content: [{ type: 'data', data }] });
+        const data = [
+          event('tool_call', { name: 'read', call_id: 'c1' }),
+          event('tool_call_output', { name: 'read', call_id: 'c1', output: 'full tool result' }),
+          { type: 'message', role: 'assistant', content: [{ type: 'text', text: '检查完成' }] },
+          event('session_status', {
+            session_status: 'idle',
+            stop_reason: { type: 'end_turn' },
+            turn_usage: { model_usage: [{ model: 'test', total_tokens: 123 }] },
+          }),
+        ];
+        if (endpoint.pathname.endsWith('/events')) return Response.json({ data });
         assert.equal(headers.get('accept'), 'text/event-stream');
-        const idle = {
-          type: 'session_status',
-          content: [{ type: 'data', data: { session_status: 'idle' } }],
-        };
-        return new Response('data: ' + JSON.stringify(idle) + '\n\n', {
+        const frames = data.map((item) => 'data: ' + JSON.stringify(item) + '\n\n');
+        return new Response(frames.join(''), {
           headers: { 'Content-Type': 'text/event-stream' },
         });
       }

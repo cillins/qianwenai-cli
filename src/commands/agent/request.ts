@@ -11,7 +11,6 @@ export interface ManagedRequest {
   body?: JsonObject;
   file?: string;
   output?: string;
-  secretOut?: string;
 }
 
 function readBody(source: string, credential: boolean): JsonObject {
@@ -188,11 +187,9 @@ function buildBody(op: ManagedOperation, args: Values): JsonObject {
     'file-id': 'file_id',
     'env-id': 'environment_id',
     'mount-path': 'mount_path',
-    url: 'url',
   })) {
     if (args[flag] && !op.ids.includes(flag)) set(body, key, args[flag][0]);
   }
-  if (args.event) set(body, 'events', args.event);
   if (args.model) set(body, 'model', { id: args.model[0] });
   if (isAgent) {
     if (args.version) set(body, 'version', positive(args.version[0], '--version'));
@@ -248,27 +245,6 @@ function buildBody(op: ManagedOperation, args: Values): JsonObject {
   }
   if (name === 'agent session resource create' || name.startsWith('agent skill '))
     stringField(body.file_id, '--file-id');
-  if (name.startsWith('agent webhook ')) {
-    if (name.endsWith(' create') || body.url !== undefined) {
-      stringField(body.url, '--url');
-      let url: URL;
-      try {
-        url = new URL(body.url);
-      } catch {
-        invalid('Invalid webhook URL.');
-      }
-      if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password)
-        invalid('Use a public HTTP(S) webhook URL without credentials.');
-    }
-    if (name.endsWith(' create') || body.events !== undefined) {
-      if (
-        !Array.isArray(body.events) ||
-        !body.events.length ||
-        body.events.some((e) => typeof e !== 'string' || !e.trim() || e.includes('*'))
-      )
-        invalid('Provide one --event per named webhook event.');
-    }
-  }
   if (!Object.keys(body).length) invalid('Provide fields to update or use --body.');
   return body;
 }
@@ -305,7 +281,5 @@ export function managedRequest(op: ManagedOperation, args: Values): ManagedReque
   if (op.flags.includes('body')) request.body = buildBody(op, args);
   if (op.flags.includes('file')) request.file = required(args.file?.[0], '--file');
   if (op.flags.includes('output')) request.output = required(args.output?.[0], '--output');
-  if (op.flags.includes('secret-out'))
-    request.secretOut = required(args['secret-out']?.[0], '--secret-out');
   return request;
 }

@@ -48,7 +48,7 @@ for (const path of Object.keys(managedFlags)) {
   }
 }
 
-export const managedPathFlags = new Set(['--file', '--output', '--secret-out']);
+export const managedPathFlags = new Set(['--file', '--output']);
 const pagination = ['--page', '--page-size', '--all', '--format'];
 const apiFlags = ['--api-key', '--format'];
 export const ragFileFlags = ['--file', '--file-id'];

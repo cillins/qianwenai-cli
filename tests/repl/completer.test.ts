@@ -85,12 +85,24 @@ describe('isSubsequence', () => {
 // ── Tab completer ────────────────────────────────────────────────────
 
 describe('tabCompleter', () => {
+  it.each(['events', 'stream'])(
+    'completes session %s output switches without values',
+    (command) => {
+      const line = `agent session ${command} --session-id s `;
+      expect(tabCompleter(line + '--us')[0]).toEqual(['--usage']);
+      expect(tabCompleter(line + '--usage --ve')[0]).toEqual(['--verbose']);
+      expect(tabCompleter(line + '--ra')[0]).toEqual(['--raw']);
+      expect(tabCompleter(line + '--raw --fo')[0]).toEqual(['--format']);
+      expect(tabCompleter(line + '--verbose --usage ')[0]).not.toContain('--usage');
+    },
+  );
+
   it('distinguishes managed resources, event inputs and repeated filter values', () => {
     expect(tabCompleter('qianwenai agent session resource get --r')[0]).toEqual(['--resource-id']);
     expect(tabCompleter('agent session events --type ')[0]).toEqual([]);
     expect(tabCompleter('agent session events --type message --ty')[0]).toEqual(['--type']);
     expect(tabCompleter('agent session stream --delta message --de')[0]).toEqual(['--delta']);
-    expect(tabCompleter('agent webhook create --event a --ev')[0]).toEqual(['--event']);
+    expect(tabCompleter('agent ')[0]).not.toContain('webhook');
     expect(tabCompleter('agent session list --status idle --st')[0]).toEqual(['--status']);
     expect(tabCompleter('agent deployment list --status paused ')[0]).not.toContain('--status');
     expect(tabCompleter('agent session list --status ')[0]).toEqual([
@@ -111,7 +123,6 @@ describe('tabCompleter', () => {
       'file upload --file',
       'file download --output',
       'skill download --output',
-      'webhook create --secret-out',
       'create --body',
     ]) {
       const prefix = arg.endsWith('--body') ? '@' : '';

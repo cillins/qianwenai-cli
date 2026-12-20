@@ -58,7 +58,26 @@ try {
     }),
   );
   assert.equal(receipt.data[0].id, 'event1');
-  assert.equal(managed(['session', 'stream', ...sid]).content[0].data.session_status, 'idle');
+  for (const command of ['events', 'stream']) {
+    const events = (...flags) => {
+      const args = ['session', command, ...sid, ...flags];
+      if (command === 'events') return managed(args).data;
+      return run(['agent', ...args, '--format', 'json'], 0, key)
+        .split('\n')
+        .map((line) => JSON.parse(line));
+    };
+    const replies = events();
+    assert.equal(replies.length, 1);
+    assert.equal(replies[0].content[0].text, '检查完成');
+    const details = events('--verbose', '--usage');
+    assert.equal(details[0].type, 'tool_call');
+    assert.equal(details[0].content[0].data.name, 'read');
+    assert.equal(details.at(-1).content[0].data.turn_usage.model_usage[0].total_tokens, 123);
+    assert.doesNotMatch(JSON.stringify(details), /full tool result/);
+    const raw = events('--raw');
+    assert.equal(raw[1].content[0].data.output, 'full tool result');
+    assert.equal(raw.at(-1).content[0].data.session_status, 'idle');
+  }
   const chat = ['chat', 'create', 'hello', '--format', 'json'];
   assert.equal(JSON.parse(run(chat, 2)).error.code, 'AUTH_REQUIRED');
   assert.equal(JSON.parse(run(chat, 0, key)).data.content, 'hello');
@@ -399,7 +418,7 @@ try {
   run(['plugin', 'uninstall', 'hello-demo']);
   assert.deepEqual(JSON.parse(run(['plugin', 'list', '--format', 'json'])).plugins, []);
   console.log(
-    'Passed offline chat, streaming, memory extraction, search, profiles, updates and deletion, REST RAG knowledge base and document management, storage and QPS monitoring, service discovery, retrieval, search and reranking, Qwen Image generation, editing and model validation, Token Plan images, pay-as-you-go uploads, video usage, last frame downloads, quiet mode, auth status and plugin lifecycle.',
+    'Passed offline chat, streaming, Managed Agent event history and stream output modes, memory extraction, search, profiles, updates and deletion, REST RAG knowledge base and document management, storage and QPS monitoring, service discovery, retrieval, search and reranking, Qwen Image generation, editing and model validation, Token Plan images, pay-as-you-go uploads, video usage, last frame downloads, quiet mode, auth status and plugin lifecycle.',
   );
 } finally {
   rmSync(home, { force: true, recursive: true });

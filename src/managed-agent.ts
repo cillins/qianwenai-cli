@@ -2,7 +2,7 @@
 // contributes shell tokens. Paths are relative to the fixed Agent Studio endpoint.
 export interface ManagedOperation {
   name: string;
-  method: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  method: 'GET' | 'POST' | 'DELETE';
   path: string;
   summary: string;
   flags: string[];
@@ -10,13 +10,17 @@ export interface ManagedOperation {
   ids: string[];
 }
 
-export const managedSwitches = new Set(['--include-archived', '--yes', '--interrupt']);
+const eventOutput = ['usage', 'verbose', 'raw'];
+export const managedSwitches = new Set([
+  '--include-archived',
+  '--yes',
+  '--interrupt',
+  ...eventOutput.map((key) => '--' + key),
+]);
 export const managedOperations: ManagedOperation[] = [];
 export const managedFlags: Record<string, string[]> = {};
 export function managedRepeatable(name: string, key: string) {
-  return (
-    ['delta', 'type', 'event'].includes(key) || (name === 'agent session list' && key === 'status')
-  );
+  return ['delta', 'type'].includes(key) || (name === 'agent session list' && key === 'status');
 }
 
 const granularity = ['hour', 'day', 'month'];
@@ -39,7 +43,6 @@ const definition = [...named, 'model', 'system'];
 const binding = ['agent-id', 'version', 'env-id'];
 const deployment = [...named, ...binding, 'message', 'yes'];
 const vault = ['name', 'body'];
-const webhook = ['url', 'event', 'description', 'body'];
 const usage = ['agent-id', 'version', 'from', 'to', 'granularity', 'body'];
 
 function op(
@@ -120,21 +123,28 @@ op(
   'Send a task, interrupt a turn or submit an event batch',
   ['message', 'interrupt', 'body'],
 );
-op('session events', 'GET', session + '/events', 'Read event history and tool requests', [], {
-  ...page,
-  type: 'types',
-  order: 'order',
-  after: 'created_at[gt]',
-  before: 'created_at[lt]',
-  from: 'created_at[gte]',
-  to: 'created_at[lte]',
-});
+op(
+  'session events',
+  'GET',
+  session + '/events',
+  'Read replies, artifacts, errors and approval requests',
+  eventOutput,
+  {
+    ...page,
+    type: 'types',
+    order: 'order',
+    after: 'created_at[gt]',
+    before: 'created_at[lt]',
+    from: 'created_at[gte]',
+    to: 'created_at[lte]',
+  },
+);
 op(
   'session stream',
   'GET',
   session + '/events/stream',
-  'Subscribe to live events as newline-delimited JSON',
-  [],
+  'Stream replies, artifacts, errors and approval requests',
+  eventOutput,
   { delta: 'event_deltas[]' },
 );
 const resources = session + '/resources';
@@ -215,30 +225,6 @@ op('deployment archive', 'POST', dep + '/archive', 'Archive a deployment', confi
 op('deployment run', 'POST', dep + '/run', 'Trigger a deployment once. May incur charges', confirm);
 op('deployment runs', 'GET', dep + '/runs', 'List deployment runs', [], page);
 op('deployment get-run', 'GET', '/deployment_runs/:run-id', 'Inspect one run');
-
-const hook = '/webhook_endpoints/:webhook-id';
-op('webhook list', 'GET', '/webhook_endpoints', 'List webhook endpoints');
-op(
-  'webhook create',
-  'POST',
-  '/webhook_endpoints',
-  'Register a callback and save its one-time secret',
-  [...webhook, 'secret-out'],
-);
-op('webhook get', 'GET', hook, 'Inspect callback settings');
-op('webhook update', 'PUT', hook, 'Update callback settings', webhook);
-op('webhook delete', 'DELETE', hook, 'Delete a callback and cancel pending deliveries', confirm);
-op('webhook enable', 'POST', hook + '/enable', 'Enable deliveries', confirm);
-op('webhook disable', 'POST', hook + '/disable', 'Disable deliveries', confirm);
-op('webhook test', 'POST', hook + '/test', 'Send a test event to the registered URL', confirm);
-op(
-  'webhook reset-secret',
-  'POST',
-  hook + '/reset_secret',
-  'Rotate the signing secret and save its replacement',
-  ['secret-out', 'yes'],
-);
-op('webhook events', 'GET', hook + '/events', 'List callback events', [], page);
 
 op('usage summary', 'POST', '/usage/summary', 'Summarize workspace, agent or session usage', [
   ...usage,

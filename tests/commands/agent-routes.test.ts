@@ -30,8 +30,6 @@ const inputs: Record<string, string> = {
   'agent vault create': '--name example',
   'agent vault update': '--name example',
   'agent credential update': '--name example',
-  'agent webhook create': '--url https://example.com/hook --event session.updated',
-  'agent webhook update': '--event session.updated',
   'agent usage summary': '--session-id s',
   'agent usage trend': '--from 2026-12-01T00:00:00Z --to 2026-12-02T00:00:00Z',
 };
@@ -41,8 +39,8 @@ afterEach(() => {
 });
 
 describe('Managed Agent REST routes', () => {
-  it('maps each published operation to exactly one CLI command', () => {
-    expect(new Set(endpoints.map((r) => r.method + ' ' + r.path)).size).toBe(72);
+  it('maps each supported REST operation to exactly one CLI command', () => {
+    expect(new Set(endpoints.map((r) => r.method + ' ' + r.path)).size).toBe(62);
     expect(managedOperations.map((op) => op.name).sort()).toEqual(
       endpoints.map((r) => r.name).sort(),
     );
@@ -53,19 +51,17 @@ describe('Managed Agent REST routes', () => {
       const aliases: Record<string, string> = {
         environment_id: 'env-id',
         deployment_run_id: 'run-id',
-        id: 'webhook-id',
       };
       const value = id === 'version' ? '1.0' : 'sample_' + id;
       flags.push('--' + (aliases[id] ?? id.replaceAll('_', '-')), value);
       return value;
     });
     if (inputs[name]) flags.push(...inputs[name].split(' '));
-    if (/ (archive|delete|pause|unpause|run|enable|disable|reset-secret|test)$/.test(name))
-      flags.push('--yes');
+    if (/ (archive|delete|pause|unpause|run)$/.test(name)) flags.push('--yes');
     const http = vi.fn<typeof fetch>();
     vi.stubGlobal('fetch', http);
     vi.stubEnv('QIANWEN_API_KEY', 'offline-route-key');
-    const json: Record<string, unknown> = { id: 'example', data: [] };
+    const json = { id: 'example', data: [] };
     if (name === 'agent session stream') {
       http.mockResolvedValueOnce(
         new Response('data: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } }),
@@ -77,8 +73,6 @@ describe('Managed Agent REST routes', () => {
         'agent file download',
         'agent skill download',
         'agent credential create',
-        'agent webhook create',
-        'agent webhook reset-secret',
       ].includes(name)
     ) {
       const dir = mkdtempSync(join(tmpdir(), 'agent-routes-'));
@@ -93,16 +87,13 @@ describe('Managed Agent REST routes', () => {
         );
         if (name === 'agent file upload') flags.push('--file', file);
         else flags.push('--body', '@' + file);
-      } else if (name.endsWith(' download')) {
+      } else {
         flags.push('--output', file);
         if (name === 'agent skill download')
           http.mockResolvedValueOnce(
             Response.json({ file_url: 'https://test.oss-cn-beijing.aliyuncs.com/example.zip' }),
           );
         http.mockResolvedValueOnce(new Response(new Uint8Array([1, 2])));
-      } else {
-        flags.push('--secret-out', file);
-        json.signing_secret = 'offline';
       }
     }
     http.mockResolvedValueOnce(Response.json(json));

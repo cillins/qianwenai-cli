@@ -1,5 +1,3 @@
-import { open, unlink } from 'node:fs/promises';
-import type { FileHandle } from 'node:fs/promises';
 import type { ManagedRequest } from '../commands/agent/request.js';
 import { site } from '../site.js';
 import { CliError } from '../utils/errors.js';
@@ -9,18 +7,6 @@ import { saveDownload, streamEvents, uploadForm } from './managed-io.js';
 
 function failure(message: string, code = 'AGENT_RESPONSE_ERROR'): never {
   throw new CliError({ code, message, exitCode: EXIT_CODES.GENERAL_ERROR });
-}
-
-// Use fixed hints for callback errors. The server may include the URL, request
-// credentials or the callback's response body in its diagnostic text.
-function webhookHint(op: string, code: string): string | undefined {
-  if (code === '11800001')
-    return 'Webhook not found. Check the ID and workspace with agent webhook list.';
-  if (code === '11800015') return 'Verify that your callback accepts POST and returns HTTP 2xx.';
-  if (code === '11800016') {
-    if (op === 'agent webhook events') return 'Check the webhook ID and pagination parameters.';
-    return 'Check the public callback URL, named events and request fields.';
-  }
 }
 
 async function readResult(response: Response, op: string): Promise<JsonObject> {
@@ -84,18 +70,6 @@ async function downloadSkill(data: JsonObject, output: string) {
   return saveDownload(response, output);
 }
 
-async function reserveSecret(path: string): Promise<FileHandle> {
-  try {
-    return await open(path, 'wx', 0o600);
-  } catch {
-    throw new CliError({
-      code: 'INVALID_ARGUMENT',
-      message: '--secret-out must be a new writable file. No request was sent.',
-      exitCode: EXIT_CODES.INVALID_ARGUMENT,
-    });
-  }
-}
-
 function maskFields(obj: unknown): void {
   if (Array.isArray(obj)) {
     for (const item of obj) maskFields(item);
@@ -127,19 +101,14 @@ export async function runManagedAgent(
   apiKey: string | undefined,
   emit: (event: JsonObject) => void,
 ): Promise<JsonObject | undefined> {
-  const { op, path, body, secretOut, output } = request;
+  const { op, path, body, output } = request;
   const stream = op.name === 'agent session stream';
   const sensitive =
-    op.name.startsWith('agent credential ') ||
-    op.name.startsWith('agent webhook ') ||
-    !!body?.environment_variables ||
-    !!body?.mcp_configs;
+    op.name.startsWith('agent credential ') || !!body?.environment_variables || !!body?.mcp_configs;
   return withAgentTransport(
     op.name.replaceAll(' ', '-'),
     apiKey,
     async (transport) => {
-      const keyFile = secretOut ? await reserveSecret(secretOut) : undefined;
-      let saved = false;
       try {
         const response = await transport.requestRaw({
           method: op.method,
@@ -159,22 +128,6 @@ export async function runManagedAgent(
           return await saveDownload(response, output);
         const data = await readResult(response, op.name);
         if (op.name === 'agent skill download' && output) return await downloadSkill(data, output);
-        if (keyFile) {
-          if (typeof data.signing_secret !== 'string' || !data.signing_secret)
-            failure(
-              'Webhook request succeeded without a signing secret. Check the endpoint before rotating.',
-            );
-          try {
-            await keyFile.writeFile(data.signing_secret, 'utf8');
-            saved = true;
-          } catch {
-            failure(
-              'Webhook changed but the signing secret could not be saved. Review the endpoint and rotate its secret.',
-            );
-          }
-          delete data.signing_secret;
-          data.secret_path = secretOut;
-        }
         maskFields(data);
         return data;
       } catch (e) {
@@ -197,15 +150,9 @@ export async function runManagedAgent(
             message:
               'Managed Agent request failed. Sensitive details omitted.' + (id ? ' ' + id : ''),
             exitCode: e.exitCode,
-            hint: op.name.startsWith('agent webhook ') ? webhookHint(op.name, e.code) : undefined,
           });
         }
         throw e;
-      } finally {
-        if (keyFile && secretOut) {
-          await keyFile.close();
-          if (!saved) await unlink(secretOut).catch(() => {});
-        }
       }
     },
     site.managedAgentEndpoint,

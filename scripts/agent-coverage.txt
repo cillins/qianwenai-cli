@@ -60,13 +60,3 @@ agent vault get GET /vaults/{vault_id}
 agent vault list GET /vaults
 agent vault update POST /vaults/{vault_id}
 agent versions GET /agents/{agent_id}/versions
-agent webhook create POST /webhook_endpoints
-agent webhook delete DELETE /webhook_endpoints/{id}
-agent webhook disable POST /webhook_endpoints/{id}/disable
-agent webhook enable POST /webhook_endpoints/{id}/enable
-agent webhook events GET /webhook_endpoints/{id}/events
-agent webhook get GET /webhook_endpoints/{id}
-agent webhook list GET /webhook_endpoints
-agent webhook reset-secret POST /webhook_endpoints/{id}/reset_secret
-agent webhook test POST /webhook_endpoints/{id}/test
-agent webhook update PUT /webhook_endpoints/{id}

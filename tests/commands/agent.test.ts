@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, type TestContext, vi } from 'vitest';
@@ -18,7 +18,6 @@ const range = ['--from', from, '--to', to];
 const config = { name: '分析助手', model: { id: 'qwen3.8-max' }, system: '简明回答' };
 const definition = { id: 'agent_a', type: 'agent', version: 1, ...config };
 const update = ['update', ...agent, '--body', JSON.stringify({ version: 1, ...config })];
-const hook = ['--webhook-id', 'wep_a'];
 const cursor = 'A+B=&page=bad/#';
 
 function tempDir({ onTestFinished }: TestContext) {
@@ -381,6 +380,7 @@ describe('Managed Agent sessions', () => {
       'session',
       'stream',
       ...session,
+      '--raw',
       '--delta',
       'message',
       '--delta',
@@ -617,97 +617,6 @@ describe('Managed Agent file and hosted skill transport', () => {
 });
 
 describe('Managed Agent secrets and request safety', () => {
-  const register = [
-    'webhook',
-    'create',
-    '--url',
-    'https://example.com/events',
-    '--event',
-    'session.updated',
-  ];
-  const rotate = ['webhook', 'reset-secret', ...hook, '--yes'];
-  it.each([
-    ['11800001', 'get', 'agent webhook list'],
-    ['11800016', 'events', 'pagination'],
-    ['11800015', 'test', 'HTTP 2xx'],
-  ])('provides safe guidance on webhook error %s', async (code, subcommand, hint) => {
-    reply(
-      { type: 'error', request_id: 'wh-1', error: { code, message: 'private callback response' } },
-      400,
-    );
-    const result = await run(
-      'webhook',
-      subcommand,
-      ...hook,
-      ...(subcommand === 'test' ? ['--yes'] : []),
-    );
-    expect(result.exitCode).not.toBe(0);
-    expect(JSON.parse(result.stderr).error).toMatchObject({
-      code,
-      message: expect.stringContaining('wh-1'),
-      hint: expect.stringContaining(hint),
-    });
-    expect(result.stderr).not.toContain('private callback response');
-    expect(http).toHaveBeenCalledTimes(1);
-  });
-
-  it('gives a safe URL hint for a rejected callback and releases the secret path', async (ctx) => {
-    const output = join(tempDir(ctx), 'blocked.key');
-    reply({ type: 'error', error: { code: '11800016', message: 'private URL' } }, 400);
-    const result = await run(...register, '--secret-out', output);
-    expect(JSON.parse(result.stderr).error.hint).toContain('public callback URL');
-    expect(result.stderr).not.toContain('private URL');
-    expect(existsSync(output)).toBe(false);
-  });
-
-  it('updates the selected webhook via PUT and keeps all named subscriptions', async () => {
-    const events = ['agent.updated', 'session.status_idled'];
-    reply({ id: 'wep_a', events });
-    const result = await run(
-      'webhook',
-      'update',
-      ...hook,
-      '--event',
-      events[0],
-      '--event',
-      events[1],
-    );
-    expect(result.exitCode).toBe(0);
-    expect(request()).toMatchObject({ method: 'PUT', endpoint: base + '/webhook_endpoints/wep_a' });
-    expect(request().body).toEqual({ events });
-  });
-
-  it.for([
-    { args: register, path: '/webhook_endpoints', status: 201 },
-    { args: rotate, path: '/webhook_endpoints/wep_a/reset_secret', status: 200 },
-  ])(
-    'stores the one-time secret from $path outside stdout and refuses to overwrite it',
-    async ({ args, path, status }, ctx) => {
-      const secretFile = join(tempDir(ctx), 'webhook.key');
-      const secret = 'whsec_example';
-      reply({ id: 'wep_a', signing_secret: secret }, status);
-      const result = await run(...args, '--secret-out', secretFile);
-      expect(result.exitCode).toBe(0);
-      expect(request().endpoint).toBe(base + path);
-      expect(result.stdout + result.stderr).not.toContain(secret);
-      expect(readFileSync(secretFile, 'utf8').trim()).toBe(secret);
-      if (process.platform !== 'win32') expect(statSync(secretFile).mode & 0o077).toBe(0);
-      const again = await run(...args, '--secret-out', secretFile);
-      expect(again.exitCode).not.toBe(0);
-      expect(http).toHaveBeenCalledTimes(1);
-      expect(readFileSync(secretFile, 'utf8').trim()).toBe(secret);
-    },
-  );
-
-  it('removes the reserved local file after a rejected rotation and never retries it', async (ctx) => {
-    const output = join(tempDir(ctx), 'reserved.key');
-    reply({ type: 'error', error: { code: 'denied', message: 'rejected' } }, 403);
-    const result = await run(...rotate, '--secret-out', output);
-    expect(result.exitCode).not.toBe(0);
-    expect(existsSync(output)).toBe(false);
-    expect(http).toHaveBeenCalledTimes(1);
-  });
-
   it('sends a vault credential from a file but never echoes its value in an error', async (ctx) => {
     const file = join(tempDir(ctx), 'credential.json');
     const body = {
@@ -797,7 +706,6 @@ describe('Managed Agent secrets and request safety', () => {
     ['env', 'delete', ...env],
     ['session', 'delete', ...session],
     ['deployment', 'run', '--deployment-id', 'depl_a'],
-    ['webhook', 'test', ...hook],
     ['get', '--agent-id', '..'],
     ['list', '--limit', '101'],
     ['list', '--limit', '4', '--limit', '2'],

@@ -326,13 +326,35 @@ qianwenai agent session create --agent-id AGENT_ID --env-id ENV_ID --format json
 # 用创建结果中的 id 发送一次任务。返回的是提交回执
 qianwenai agent session send --session-id SESSION_ID --message "列出当前工作目录里的文件" --format json
 
-# 实时订阅。每行一个 JSON 事件，idle 或 terminated 时结束
+# 实时订阅。每行一个 JSON 事件，会话空闲或终止时结束
 qianwenai agent session stream --session-id SESSION_ID --delta message --format json
 
 # 如果任务已经结束或订阅中断，通过历史事件取回结果
 qianwenai agent session get --session-id SESSION_ID --format json
 qianwenai agent session events --session-id SESSION_ID --order desc --limit 20 --format json
 ```
+
+### 选择会话输出
+
+`session events` 和 `session stream` 默认只显示助手回复、事件中的产物、错误和需要处理的请求（如工具审批）。普通对话用 `--format text` 直接读正文。需要完整文件清单时，另用 `agent file list --session-id SESSION_ID`。
+
+| 参数 | 额外显示的内容 |
+| --- | --- |
+| `--usage` | 本轮结束事件里的 `turn_usage`，包括输入、输出、缓存 Token 和运行时长 |
+| `--verbose` | 模型请求、工具名称、执行状态等摘要，省略完整工具返回值和技能正文 |
+| `--raw` | 保留原始 JSON 事件结构和分页元数据，沿用敏感字段脱敏。可能包含大量工具输出，仅在排查时使用 |
+
+```sh
+qianwenai agent session events --session-id SESSION_ID --usage
+qianwenai agent session stream --session-id SESSION_ID --verbose --usage
+qianwenai agent session events --session-id SESSION_ID --raw
+```
+
+- 三个参数只改变本地输出。`--usage` 和 `--verbose` 可以组合，`--raw` 优先。依赖旧版完整事件的脚本请加 `--raw`。
+- `events --format json` 读取 `data[]`。`--limit` 和 `--type` 在服务端先过滤，精简后的空页仍可能有 `next_page`。当前页或实时流未收到本轮用量时，`--usage` 不补零。查询整个会话的累计用量用 `agent usage summary --session-id SESSION_ID`。
+- `stream --delta message` 实时输出文字片段，完整消息中已输出的前缀会去重。`--raw` 保留增量和完整消息，调用方需自行去重。
+
+### 恢复、审批与结束会话
 
 - **恢复与审批**　实时流可能错过订阅前的消息。断线时先看状态和历史，避免重复提交。仅当当前会话为 `idle` 且 `stop_reason.type=requires_action` 时才处理审批。`terminated` 可能保留旧的停止原因，请忽略。按 `pending_batch_id` 与 `pending_call_ids` 核对 `--type tool_approval_request` 事件，取得用户决定后再用 `session send --body @events.json` 回填。同一批审批独立提交。详见[事件格式和审批示例](https://platform.qianwenai.com/docs/api-reference/agent-infra/managed-agents/session/send-event)。
 - **中断与结束**　用 `session send --session-id SESSION_ID --interrupt` 中断当前轮。任务结束后按需用 `session archive --session-id SESSION_ID --yes` 终止会话并保留历史。删除会话会清除历史及挂载副本。生成的可下载产物可能继续保留。清理测试数据时，先记录产物 ID，删除会话后再用 `agent file list` 复查，按授权单独删除残留产物。
@@ -379,7 +401,7 @@ qianwenai agent file download --file-id ARTIFACT_ID --output ./results/report.md
 
 [普通上传](https://platform.qianwenai.com/docs/api-reference/agent-infra/managed-agents/file/upload)的原文件默认在业务空间内共享，挂载后才会生成仅当前会话可见的新副本。上传前请确认共享范围，单文件上限为 50 MB。`checking` 时查询原文件 ID，无需重新上传。[文件下载](https://platform.qianwenai.com/docs/api-reference/agent-infra/managed-agents/file/download)要求 `downloadable=true`，直传文件和沙箱副本通常不可下载。下载使用新路径，不覆盖已有文件。卸载挂载项使用 `--resource-id`，删除原文件使用 `--file-id`。
 
-### 部署、回调与用量
+### 部署、凭据与用量
 
 ```sh
 # 不传 schedule 时只创建手动部署
@@ -395,12 +417,12 @@ qianwenai agent usage trend --agent-id AGENT_ID --from 2026-12-01T00:00:00+08:00
 ```
 
 - **定时执行**　创建或修改部署时，`--body '{"schedule":{"type":"cron","expression":"0 9 * * 1-5","timezone":"Asia/Shanghai"}}' --yes` 设置工作日上午 9 点执行。注意重复计费。运行记录显示 `succeeded` 后，用返回的 `session_id` 查询会话结果。部署只支持归档，归档后 `status` 仍可能显示 `active`，以 `archived_at` 为准。趋势分页传 `data.next_page_token` 给 `--page`。
-- **密钥和回调**　`agent credential create` 和 `update` 的凭据正文只接受 `--body @文件` 或 `--body -`。Webhook 创建或轮换时用 `--secret-out` 指向仓库外的新文件保存只返回一次的签名密钥，密钥不会打印到终端。请使用自己控制的公网回调地址，测试会实际发送事件。若收到 `11800016`，检查地址、订阅事件或请求参数。`webhook events` 返回空列表时，可用 `webhook get` 确认端点是否存在。删除、归档、触发部署、轮换密钥等操作需显式 `--yes`。
+- **凭据与操作确认**　`agent credential create` 和 `update` 的凭据正文只接受 `--body @文件` 或 `--body -`。删除、归档、触发部署等操作需显式 `--yes`。
 - **云端技能**　`agent skill` 管理云端 ZIP 及版本，使用 `file upload` 返回的文件 ID 创建或上传新版本。[技能 ZIP](https://platform.qianwenai.com/docs/agent-infra/managed-agents/build-agent/skills) 上限为 10 MB，根目录需包含 `SKILL.md`。文件 `available` 后，技能仍需单独审核。遇到 `11300023` 时，用 `agent skill versions --skill-id SKILL_ID` 查看版本，等当前版本结束 `checking` 再上传。`upload-version` 可能返回包含 `latest_version` 的技能对象，按 `versions` 列表中的 `version` 和 `status` 确认新版本。只有 `active` 版本可挂载。`agent skill download` 通过临时 OSS 地址保存 ZIP。`qianwenai skills` 管理的是本地 Agent 技能包。
 
 ### 命令索引
 
-以下 72 条命令对应[公开 API](https://platform.qianwenai.com/docs/api-reference/agent-infra/managed-agents/introduction)，均支持 `--help`。复杂字段支持 `--body`，响应中的凭据、环境变量和请求头等敏感字段会脱敏。实际模型、权限和资源状态以业务空间为准。
+以下 62 条命令对应[公开 API](https://platform.qianwenai.com/docs/api-reference/agent-infra/managed-agents/introduction)，均支持 `--help`。复杂字段支持 `--body`，响应中的凭据、环境变量和请求头等敏感字段会脱敏。实际模型、权限和资源状态以业务空间为准。
 
 | 命令前缀 | 操作 |
 | --- | --- |
@@ -411,7 +433,6 @@ qianwenai agent usage trend --agent-id AGENT_ID --from 2026-12-01T00:00:00+08:00
 | `agent file` | `list`、`get`、`upload`、`download`、`delete` |
 | `agent skill` | `list`、`get`、`create`、`delete`、`upload-version`、`versions`、`get-version`、`download` |
 | `agent deployment` | `list`、`get`、`create`、`update`、`pause`、`unpause`、`archive`、`run`、`runs`、`get-run` |
-| `agent webhook` | `list`、`get`、`create`、`update`、`delete`、`enable`、`disable`、`test`、`reset-secret`、`events` |
 | `agent usage` | `summary`、`trend` |
 
 ## 查看生图和视频模型能力

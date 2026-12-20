@@ -16,7 +16,7 @@ export function paymentTier(token: string): 'payg' | 'tokenplan' | 'other' {
 
 export interface TransportRequest {
   path: string;
-  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   body?: unknown;
   headers?: Record<string, string>;
   timeoutMs?: number;

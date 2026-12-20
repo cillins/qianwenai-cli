@@ -14,6 +14,7 @@ import { addExamples } from '../../utils/commander-helpers.js';
 import { handleError } from '../../utils/errors.js';
 import { formatCmd } from '../../utils/runtime-mode.js';
 import { append, required } from '../agent-options.js';
+import { printHistory, streamOutput } from './events.js';
 import { managedRequest, type Values } from './request.js';
 
 const groups: Record<string, string> = {
@@ -26,7 +27,6 @@ const groups: Record<string, string> = {
   skill: 'Manage hosted skills and versions',
   vault: 'Manage credential vaults',
   credential: 'Manage credentials inside a vault',
-  webhook: 'Manage event callbacks and signing secrets',
   usage: 'Report managed runtime usage',
 };
 const labels: Record<string, string> = {
@@ -36,7 +36,6 @@ const labels: Record<string, string> = {
   'run-id': 'Deployment run ID',
   file: 'Local file path',
   output: 'New local file path (required)',
-  'secret-out': 'New private file for the signing secret (required)',
   'mount-path': 'Sandbox path under /uploads/',
   version: 'Version identifier',
   body: 'JSON object, @file or - for stdin. Do not duplicate fields supplied by flags',
@@ -48,8 +47,10 @@ const labels: Record<string, string> = {
   message: 'Task text, submitted once',
   interrupt: 'Stop the current turn',
   type: 'Event type',
-  event: 'Named callback event',
-  delta: 'Incremental delivery for message or reasoning',
+  delta: 'Incremental message text, or reasoning with --raw',
+  usage: 'Include per-turn token usage when reported by the service',
+  verbose: 'Include model, tool and status summaries without full tool results',
+  raw: 'Show original JSON events with field masking. Overrides --usage and --verbose',
   order: 'asc or desc',
   from: 'Inclusive start (RFC 3339)',
   to: 'Inclusive end for list filters, end time for usage (RFC 3339)',
@@ -57,7 +58,6 @@ const labels: Record<string, string> = {
   before: 'Exclusive end (RFC 3339)',
   source: 'official or customer',
   granularity: 'hour, day or month',
-  url: 'Public callback URL',
   keyword: 'Deployment name or ID filter',
 };
 const examples: Record<string, string> = {
@@ -66,15 +66,13 @@ const examples: Record<string, string> = {
   'agent env create': '--name reports --body @environment.json',
   'agent session create': '--agent-id AGENT_ID --env-id ENV_ID',
   'agent session send': '--session-id SESSION_ID --message "Summarize the report"',
-  'agent session events': '--session-id SESSION_ID --type message --order desc',
-  'agent session stream': '--session-id SESSION_ID --delta message',
+  'agent session events': '--session-id SESSION_ID --order desc --usage',
+  'agent session stream': '--session-id SESSION_ID --delta message --verbose',
   'agent session resource create':
     '--session-id SESSION_ID --file-id FILE_ID --mount-path /uploads/report.csv',
   'agent deployment create':
     '--name report --agent-id AGENT_ID --env-id ENV_ID --message "Write a report"',
   'agent usage summary': '--session-id SESSION_ID',
-  'agent webhook create':
-    '--url https://example.com/events --event session.updated --secret-out "$HOME/.qianwenai-webhook.key"',
 };
 
 function flagHelp(op: ManagedOperation, flag: string) {
@@ -153,9 +151,11 @@ function register(cmd: Command, op: ManagedOperation) {
         if (opts[attr] !== undefined) args[key] = opts[attr] === true ? ['true'] : opts[attr];
       const req = managedRequest(op, args);
       const key = opts.apiKey === undefined ? undefined : required(opts.apiKey, '--api-key');
-      const result = await runManagedAgent(req, key, (event) => console.log(JSON.stringify(event)));
+      const stream = streamOutput(opts, format);
+      const result = await runManagedAgent(req, key, stream.emit).finally(stream.finish);
       if (result) {
-        if (format === 'json') outputJSON(result);
+        if (op.name === 'agent session events') printHistory(result, opts, format);
+        else if (format === 'json') outputJSON(result);
         else render(result);
       }
     } catch (error) {

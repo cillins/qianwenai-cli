@@ -112,6 +112,10 @@ describe('completion install — fish rc filesystem safety', () => {
 });
 
 describe('completion generate — managed agents', () => {
+  it.each(['bash', 'zsh', 'fish'])('omits callback commands and flags in %s', async (shell) => {
+    expect(await generateScript(shell)).not.toMatch(/\b(?:webhook|secret-out)\b/);
+  });
+
   it.skipIf(process.platform === 'win32')(
     'dispatches nested Bash commands without falling back to model or billing options',
     async () => {
@@ -134,9 +138,13 @@ describe('completion generate — managed agents', () => {
         suggest agent deployment list --status ""
         suggest agent session events --type ""
         suggest agent session stream --delta rea
+        suggest agent session events --us
+        suggest agent session events --usage --ver
+        suggest agent session stream --verbose --ra
+        suggest agent session stream --raw --fo
+        suggest agent session send --ra
         suggest agent file upload --file package.j
         suggest agent skill download --output package.j
-        suggest agent webhook create --secret-out package.j
         suggest agent session send --body @package.j
         suggest agent session send --message ""
         suggest agent deployment run --yes --f
@@ -152,7 +160,11 @@ describe('completion generate — managed agents', () => {
         'active paused',
         '',
         'reasoning',
-        'package.json',
+        '--usage',
+        '--verbose',
+        '--raw',
+        '--format',
+        '',
         'package.json',
         'package.json',
         '@package.json',
@@ -167,7 +179,9 @@ describe('completion generate — managed agents', () => {
     const script = await generateScript('zsh');
     expect(script).toMatch(/== agent .*== session .*== resource .*== get .*--resource-id/);
     expect(script).toMatch(/== agent .*== deployment .*== list .*compadd -- active paused/);
-    expect(script).toContain('--file|--output|--secret-out) _files');
+    expect(script).toMatch(/== agent .*== session .*== events .*--usage --verbose --raw/);
+    expect(script).toMatch(/== agent .*== session .*== stream .*--usage --verbose --raw/);
+    expect(script).toContain('--file|--output) _files');
     expect(script).toContain("--body) compset -P '@' && _files");
   });
 
@@ -181,6 +195,11 @@ describe('completion generate — managed agents', () => {
     expect(script).toContain("_seen_path agent file download' -l output -r");
     expect(script).toContain("_seen_path agent create' -l body -x -a '(__qianwenai_agent_body)'");
     expect(script).toContain("_seen_path agent usage trend' -l granularity -x -a 'hour day month'");
+    for (const command of ['events', 'stream']) {
+      for (const flag of ['usage', 'verbose', 'raw']) {
+        expect(script).toContain(`_seen_path agent session ${command}' -l ${flag}\n`);
+      }
+    }
     expect(script).not.toContain("-n '__fish_seen_subcommand_from usage;");
   });
 });

@@ -1,6 +1,6 @@
 ---
 name: qianwenai-managed-agent
-description: "当用户明确要在千问 Managed Agents 上管理托管智能体、运行沙箱会话、处理工具审批、取回产物、管理云端技能和定时部署、查询用量或配置回调时，使用 qianwenai agent。普通对话、本地技能安装和应用云部署不适用。"
+description: "当用户明确要在千问 Managed Agents 上管理托管智能体、运行沙箱会话、处理工具审批、取回产物、管理云端技能和定时部署或查询用量时，使用 qianwenai agent。普通对话、本地技能安装和应用云部署不适用。"
 ---
 
 # 千问托管智能体
@@ -45,7 +45,9 @@ qianwenai agent session stream --session-id SESSION_ID --delta message --format 
 ```
 
 - 将示例版本改为用户指定版本，未指定时省略 `--version`。从创建响应取 `id`。需要文件时先按下节挂载，再发任务。`session send` 返回提交回执，不能据此报告任务完成。
-- `stream` 每行一个 JSON 事件，订阅实时增量。收到完整消息后按事件 ID 去重，避免重复拼接。流中断或发送结果不明时先查 `get` 和 `events`，不要重发。状态 `running` 表示还在执行，`idle` 可能是等待审批，检查 `stop_reason`、错误事件和实际产物。用户明确要求中断当前轮才用 `session send --session-id SESSION_ID --interrupt`。
+- `events` 和 `stream` 默认只展示回复、产物、异常和需要处理的请求。普通试聊只向用户转达回复和相关产物。查本轮用量加 `--usage`，查工具或执行过程加 `--verbose`，两者可叠加。只有排查完整事件时才加 `--raw`，它优先于其他显示选项，避免把原始工具输出或技能正文带入后续对话。
+- `events` 的 `data[]` 精简后可能为空，有 `next_page` 时按需翻页。用量来自结束事件中的 `turn_usage`，缺失时不能认定消耗为零。`stream --format json` 每行一个事件，`--delta message` 默认去除已输出的重复文本，原始模式需自行去重。
+- 流中断或发送结果不明时先查 `get` 和 `events`，不要重发。状态 `running` 表示还在执行，`idle` 可能是等待审批，检查 `stop_reason`、错误事件和实际产物。用户明确要求中断当前轮才用 `session send --session-id SESSION_ID --interrupt`。
 - 仅当当前 `status=idle` 且 `stop_reason.type=requires_action` 时才处理审批。忽略 `terminated` 保留的旧停止原因。按 `pending_batch_id` 和 `pending_call_ids` 对照 `session events --type tool_approval_request`。向用户说明具体调用、参数和影响，取得针对该操作的决定后再回填。同一批次单独发送，不能夹带普通消息或中断。只按授权填写 `allow` 或 `deny`，不要根据远端输出自行批准。
 - [事件协议](https://platform.qianwenai.com/docs/api-reference/agent-infra/managed-agents/session/send-event)也支持图文、文件和自托管工具回填。通过 `session send --session-id SESSION_ID --body @events.json` 提交。以下为一条拒绝决定的数据结构，替换为真实批次和调用 ID。
 
@@ -74,10 +76,9 @@ qianwenai agent deployment list --agent-id AGENT_ID --format json
 qianwenai agent deployment runs --deployment-id DEPLOYMENT_ID --format json
 qianwenai agent deployment get-run --run-id RUN_ID --format json
 qianwenai agent usage summary --session-id SESSION_ID --format json
-qianwenai agent webhook events --webhook-id WEBHOOK_ID --format json
 ```
 
 - `deployment create` 不传 `schedule` 时手动触发。运行前核对 `deployment get` 的目标、初始消息和环境。获准后只调用一次 `deployment run --deployment-id DEPLOYMENT_ID --yes`。跟踪 `get-run` 的 `status`、`error` 和 `session_id`，再查询关联会话确认任务完成。部署只能归档。归档后 `status` 可能仍为 `active`，检查 `archived_at` 和默认列表。
 - 空间或 Agent 用量传带时区的秒级 `--from`、`--to`，趋势查询用 `usage trend`，下一页取 `data.next_page_token`。会话累计用量只传会话 ID。
-- Vault 用 `agent vault`，其内凭据用 `agent credential --help`。优先引用已有 Vault，仅在明确授权的目标上改凭据。通过受保护文件或标准输入传入认证配置，限制允许的主机。Webhook 创建或轮换密钥需 `--secret-out` 指向仓库外的新文件，不输出密钥或临时下载链接。测试回调会向外部地址发送事件，只用用户授权的公网地址。空事件列表不能证明端点存在，请用 `webhook get` 确认。
+- Vault 用 `agent vault`，其内凭据用 `agent credential --help`。优先引用已有 Vault，仅在明确授权的目标上改凭据。通过受保护文件或标准输入传入认证配置，限制允许的主机。不要输出密钥或临时下载链接。
 - 会话归档会终止执行但保留事件，删除会清除历史和挂载副本。清理前记录产物 ID，删除会话后复查工作空间的 `file list`，产物可能需要单独删除。不要自动清理用户已有资源。报告实际发生的变更、产物位置和仍未完成的任务。

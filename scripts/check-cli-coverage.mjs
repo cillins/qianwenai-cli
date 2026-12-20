@@ -34,10 +34,14 @@ const agentCommands = readFileSync(new URL('./agent-coverage.txt', import.meta.u
   .trim()
   .split(/\r?\n/)
   .map((line) => {
-    const [name, method, path] = line.split(/ (?=(?:GET|POST|PUT|DELETE) |\/)/);
+    const [name, method, path] = line.split(/ (?=(?:GET|POST|DELETE) |\/)/);
     if (!/^agent [a-z -]+$/.test(name) || !method || !path)
       throw new Error('Invalid Managed Agent route');
-    return [name, ['--api-key', '--format']];
+    const flags = ['--api-key', '--format'];
+    if (name === 'agent session events' || name === 'agent session stream') {
+      flags.push('--usage', '--verbose', '--raw');
+    }
+    return [name, flags];
   });
 const cases = [
   ...agentCommands,
