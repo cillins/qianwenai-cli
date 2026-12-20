@@ -53,8 +53,8 @@ describe('project skill suite', () => {
     expect(unexpected).not.toHaveBeenCalled();
   });
   it('ships both sets of project skills without intercepting upstream names', () => {
-    expect(new Set(forge).size).toBe(14);
-    expect(full).toHaveLength(17);
+    expect(new Set(forge).size).toBe(15);
+    expect(full).toHaveLength(18);
     expect(full).toEqual([...forge, name, 'qianwenai-payment', 'qianwenai-cloud-deploy']);
     expect(catalog.skills.map((skill) => skill.name)).toEqual(full);
     expect(bundledManifest('qianwen-forge-pack')).toBeUndefined();
@@ -70,6 +70,7 @@ describe('project skill suite', () => {
     'qianwenai-docs',
     'qianwenai-rag',
     'qianwenai-memory',
+    'qianwenai-managed-agent',
   ])('installs %s directly and skips it on a subsequent Forge install', async (skillName) => {
     expect(forge).toContain(skillName);
     const qualified = '@qianwenai-cli/' + skillName;

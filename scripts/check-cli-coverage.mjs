@@ -30,7 +30,17 @@ for (const row of manifest.trim().split(/\r?\n/)) {
     }),
   );
 }
+const agentCommands = readFileSync(new URL('./agent-coverage.txt', import.meta.url), 'utf8')
+  .trim()
+  .split(/\r?\n/)
+  .map((line) => {
+    const [name, method, path] = line.split(/ (?=(?:GET|POST|PUT|DELETE) |\/)/);
+    if (!/^agent [a-z -]+$/.test(name) || !method || !path)
+      throw new Error('Invalid Managed Agent route');
+    return [name, ['--api-key', '--format']];
+  });
 const cases = [
+  ...agentCommands,
   ['', ['--format', '--quiet', '--version', '--help']],
   ['models capabilities', ['--model', '--output', '--format']],
   ['skills list', ['--format']],
@@ -210,6 +220,6 @@ if (failures.length) {
 } else {
   const count = Array.from(commands.values()).reduce((n, flags) => n + flags.length, 0);
   console.log(
-    `Verified ${commands.size} commands and ${count} flags from the 1.13.0 CLI reference (video --image renamed to --first-frame), local media, RAG and memory extensions, root help and login/logout aliases.`,
+    `Verified ${commands.size} commands and ${count} flags from the 1.13.0 CLI reference (video --image renamed to --first-frame), ${agentCommands.length} Managed Agent commands, local media, RAG and memory extensions, root help and login/logout aliases.`,
   );
 }

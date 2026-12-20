@@ -31,6 +31,7 @@
     "skills/qianwenai-docs/SKILL.md",
     "skills/qianwenai-rag/SKILL.md",
     "skills/qianwenai-memory/SKILL.md",
+    "skills/qianwenai-managed-agent/SKILL.md",
     "skills/qianwenai-ops-auth/SKILL.md",
     "skills/qianwenai-usage/SKILL.md",
     "skills/qianwenai-payment/SKILL.md",

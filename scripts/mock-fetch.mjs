@@ -56,6 +56,35 @@ globalThis.fetch = async (url, opts) => {
     assert.equal(headers.has('X-DashScope-OssResourceResolve'), false);
   }
   assert.equal(headers.get('Authorization'), `Bearer ${expectedKey}`);
+  if (endpoint.origin === 'https://cn-beijing.maas.qianwenaiapi.com') {
+    assert.equal(opts.redirect, 'error');
+    const base = '/api/v1/agentstudio';
+    switch (opts.method + ' ' + endpoint.pathname) {
+      case 'POST ' + base + '/sessions':
+        assert.deepEqual(JSON.parse(opts.body), {
+          agent: { type: 'agent', id: 'a1', version: 2 },
+          environment_id: 'env1',
+        });
+        return Response.json({ id: 's1', status: 'idle' });
+      case 'POST ' + base + '/sessions/s1/events':
+        assert.deepEqual(JSON.parse(opts.body), {
+          input: [{ type: 'message', role: 'user', content: [{ type: 'text', text: '检查报告' }] }],
+        });
+        return Response.json({ data: [{ id: 'event1' }] });
+      case 'GET ' + base + '/sessions/s1/events/stream': {
+        assert.equal(headers.get('accept'), 'text/event-stream');
+        const idle = {
+          type: 'session_status',
+          content: [{ type: 'data', data: { session_status: 'idle' } }],
+        };
+        return new Response('data: ' + JSON.stringify(idle) + '\n\n', {
+          headers: { 'Content-Type': 'text/event-stream' },
+        });
+      }
+      default:
+        assert.fail('Unexpected Managed Agent operation');
+    }
+  }
   if (endpoint.origin === 'https://maas.qianwenaiapi.com') {
     if (endpoint.pathname.startsWith('/api/v2/apps/memory/')) {
       assert.equal(opts.redirect, 'error');

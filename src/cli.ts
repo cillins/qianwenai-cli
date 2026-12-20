@@ -21,6 +21,7 @@ import { registerConfigCommands } from './commands/config/index.js';
 import { registerDocsCommands } from './commands/docs/index.js';
 import { registerDoctorCommand } from './commands/doctor.js';
 import { registerImageCommands } from './commands/image/index.js';
+import { registerManagedAgentCommands } from './commands/agent/index.js';
 import { registerMemoryCommands } from './commands/memory/index.js';
 import { registerModel3dCommands } from './commands/model3d/index.js';
 import { registerModelsCommands as registerModelsCommandsImpl } from './commands/models/index.js';
@@ -654,6 +655,7 @@ function applyTopLevelHelpMetadata(program: Command): void {
   setTopLevelHelpMetadata(program, 'task', 'Core', 115);
   setTopLevelHelpMetadata(program, 'rag', 'Core', 118);
   setTopLevelHelpMetadata(program, 'memory', 'Core', 119);
+  setTopLevelHelpMetadata(program, 'agent', 'Core', 120);
   setTopLevelHelpMetadata(program, 'docs', 'Core', 120);
   setTopLevelHelpMetadata(program, 'skills', 'Core', 130);
 
@@ -707,6 +709,7 @@ export function createProgram(): Command {
   registerTaskCommands(program);
   registerRagCommands(program);
   registerMemoryCommands(program);
+  registerManagedAgentCommands(program);
   registerUsageCommandsWithMeta(program);
 
   // Billing & subscription

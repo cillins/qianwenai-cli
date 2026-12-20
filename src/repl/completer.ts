@@ -9,10 +9,12 @@
 
 import { readdirSync } from 'node:fs';
 import { sep } from 'node:path';
+import { managedRepeatable, managedSwitches, managedValues } from '../managed-agent.js';
 import {
   extraGroups,
   extraCommands,
   extraFlags,
+  managedPathFlags,
   memoryPlans,
   memorySkillFlags,
   memorySwitches,
@@ -410,6 +412,7 @@ export const FLAG_VALUES: Record<string, string[]> = {
 
 /** Per-command flag value overrides (takes precedence over FLAG_VALUES). */
 export const COMMAND_FLAG_VALUES: Record<string, Record<string, string[]>> = {
+  ...managedValues,
   'rag monitor': { '--period': ragMonitorPeriods },
   'rag retrieve': { '--rerank-model': ['qwen3-rerank', 'qwen3-rerank-hybrid'] },
   'memory search': { '--plan': memoryPlans, '--memory-type': memoryTypes },
@@ -537,6 +540,16 @@ function completeLine(line: string, includePaths: boolean): [string[], string] {
     return [fuzzyFilter([...TOKEN_PLAN_PURCHASE_TYPES], partial), partial];
   }
   const previous = rest.at(-1) ?? '';
+  if (first === 'agent' && flags.includes(previous) && !managedSwitches.has(previous)) {
+    if (managedPathFlags.has(previous)) return [includePaths ? filePaths(partial) : [], partial];
+    if (previous === '--body' && includePaths && partial.startsWith('@')) {
+      return [filePaths(partial.slice(1)).map((path) => '@' + path), partial];
+    }
+    // An option like --status or --type means something else outside this group.
+    const values =
+      previous === '--format' ? FLAG_VALUES[previous] : COMMAND_FLAG_VALUES[key]?.[previous];
+    return [values ? fuzzyFilter(values, partial) : [], partial];
+  }
   const acceptsFiles = flags.includes('--file');
   if (
     (acceptsFiles && previous === '--file') ||
@@ -560,7 +573,18 @@ function completeLine(line: string, includePaths: boolean): [string[], string] {
     return [[], partial];
   }
   const used = new Set(rest.map((token) => token.split('=', 1)[0]));
-  if (acceptsFiles) {
+  if (first === 'agent') {
+    for (const flag of flags) {
+      if (managedRepeatable(key, flag.slice(2))) used.delete(flag);
+    }
+    if (key === 'agent session send') {
+      const inputs = ['--message', '--interrupt', '--body'];
+      if (inputs.some((flag) => used.has(flag))) {
+        for (const flag of inputs) used.add(flag);
+      }
+    }
+  }
+  if (first === 'rag' && acceptsFiles) {
     for (const flag of ragFileFlags) used.delete(flag);
   }
   if (key === 'rag monitor') {

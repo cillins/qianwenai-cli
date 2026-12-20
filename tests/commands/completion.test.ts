@@ -111,6 +111,80 @@ describe('completion install — fish rc filesystem safety', () => {
   });
 });
 
+describe('completion generate — managed agents', () => {
+  it.skipIf(process.platform === 'win32')(
+    'dispatches nested Bash commands without falling back to model or billing options',
+    async () => {
+      const script = await generateScript('bash');
+      const result = execFileSync('bash', ['--norc', '--noprofile'], {
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH },
+        input: `${script}
+        suggest() {
+          COMP_WORDS=(qianwenai "$@")
+          COMP_CWORD=$((\${#COMP_WORDS[@]}-1))
+          _qianwenai
+          echo "\${COMPREPLY[*]}"
+        }
+        suggest ag
+        suggest agent session res
+        suggest agent session resource g
+        suggest agent session resource get --r
+        suggest agent session list --status ""
+        suggest agent deployment list --status ""
+        suggest agent session events --type ""
+        suggest agent session stream --delta rea
+        suggest agent file upload --file package.j
+        suggest agent skill download --output package.j
+        suggest agent webhook create --secret-out package.j
+        suggest agent session send --body @package.j
+        suggest agent session send --message ""
+        suggest agent deployment run --yes --f
+        suggest models list --output ""
+        `,
+      });
+      expect(result.trim().split('\n')).toEqual([
+        'agent',
+        'resource',
+        'get',
+        '--resource-id',
+        'idle running terminated',
+        'active paused',
+        '',
+        'reasoning',
+        'package.json',
+        'package.json',
+        'package.json',
+        '@package.json',
+        '',
+        '--format',
+        'text image audio video',
+      ]);
+    },
+  );
+
+  it('offers agent-specific values, files and deep commands in Zsh', async () => {
+    const script = await generateScript('zsh');
+    expect(script).toMatch(/== agent .*== session .*== resource .*== get .*--resource-id/);
+    expect(script).toMatch(/== agent .*== deployment .*== list .*compadd -- active paused/);
+    expect(script).toContain('--file|--output|--secret-out) _files');
+    expect(script).toContain("--body) compset -P '@' && _files");
+  });
+
+  it('scopes Fish flags, paths and values to the corresponding agent operation', async () => {
+    const script = await generateScript('fish');
+    expect(script).toContain("_seen_path agent session resource delete' -l yes\n");
+    expect(script).toContain("_seen_path agent session resource get' -l resource-id -x");
+    expect(script).toContain(
+      "_seen_path agent session list' -l status -x -a 'idle running terminated'",
+    );
+    expect(script).toContain("_seen_path agent file download' -l output -r");
+    expect(script).toContain("_seen_path agent create' -l body -x -a '(__qianwenai_agent_body)'");
+    expect(script).toContain("_seen_path agent usage trend' -l granularity -x -a 'hour day month'");
+    expect(script).not.toContain("-n '__fish_seen_subcommand_from usage;");
+  });
+});
+
 describe('completion generate — memory', () => {
   it.skipIf(process.platform === 'win32')(
     'completes Bash memory options, including repeatable IDs and tags and distinct plans',

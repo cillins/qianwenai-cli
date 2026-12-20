@@ -1,5 +1,10 @@
 // Modified for qianwenai-cli. Derived from QianWen CLI under Apache-2.0. See NOTICE.
-import { bashFileCompletion, extraGroups, extraCompletions } from '../repl/extended-commands.js';
+import {
+  bashFileCompletion,
+  extraGroups,
+  extraCompletions,
+  managedValueCompletions,
+} from '../repl/extended-commands.js';
 import {
   COMMAND_FLAGS,
   COMMAND_FLAG_VALUES,
@@ -111,6 +116,7 @@ ${fnName}() {
   local cur="\${words[-1]}" prev="\${words[-2]}"
 
   # ── Option value completions (global, position-independent) ──────────────
+${managedValueCompletions('zsh')}
   case "$prev" in
     --format)      compadd table json text; return ;;
     --edition)     compadd all individual team; return ;;
@@ -877,6 +883,7 @@ function generateBashCompletion(): string {
   third="\${COMP_WORDS[3]}"
 
   # ── Option value completions ──────────────────────────────────────────────
+${managedValueCompletions('bash')}
   case "$prev" in
     --format)
       COMPREPLY=( $(compgen -W "table json text" -- "$cur") ); return 0 ;;
@@ -1197,6 +1204,13 @@ function ${helperPrefix}_seen_sub
   contains -- $argv[1] $cmd and contains -- $argv[2] $cmd
 end
 
+function ${helperPrefix}_agent_body
+  set -l token (commandline -ct)
+  string match -q '@*' -- "$token"; or return
+  set -l path (string sub -s 2 -- "$token")
+  __fish_complete_path "$path" | string replace -r '^' '@'
+end
+
 function ${helperPrefix}_seen_path
   set -l tokens (commandline -opc)
   if test (count $tokens) -gt 0; and test "$tokens[1]" = "${cli}"
@@ -1380,16 +1394,16 @@ complete -c ${cli} -n '${helperPrefix}_seen_path models search' -l per-page  -d 
 complete -c ${cli} -n '${helperPrefix}_seen_path models search' -l all       -d 'Return all results'
 
 # ── usage subcommands ─────────────────────────────────────────────────────────
-complete -c ${cli} -n '__fish_seen_subcommand_from usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -f
-complete -c ${cli} -n '__fish_seen_subcommand_from usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -a summary   -d 'Usage summary'
-complete -c ${cli} -n '__fish_seen_subcommand_from usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -a breakdown -d 'Per-model breakdown'
-complete -c ${cli} -n '__fish_seen_subcommand_from usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -a free-tier -d 'Free tier quota'
-complete -c ${cli} -n '__fish_seen_subcommand_from usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -a payg      -d 'Pay-as-you-go usage'
-complete -c ${cli} -n '__fish_seen_subcommand_from usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -a logs      -d 'Browse call logs'
+complete -c ${cli} -n '${helperPrefix}_seen_path usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -f
+complete -c ${cli} -n '${helperPrefix}_seen_path usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -a summary   -d 'Usage summary'
+complete -c ${cli} -n '${helperPrefix}_seen_path usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -a breakdown -d 'Per-model breakdown'
+complete -c ${cli} -n '${helperPrefix}_seen_path usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -a free-tier -d 'Free tier quota'
+complete -c ${cli} -n '${helperPrefix}_seen_path usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -a payg      -d 'Pay-as-you-go usage'
+complete -c ${cli} -n '${helperPrefix}_seen_path usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -a logs      -d 'Browse call logs'
 
-complete -c ${cli} -n '__fish_seen_subcommand_from summary free-tier payg breakdown logs' -l from   -d 'Start date (YYYY-MM-DD)'
-complete -c ${cli} -n '__fish_seen_subcommand_from summary free-tier payg breakdown logs' -l to     -d 'End date (YYYY-MM-DD)'
-complete -c ${cli} -n '__fish_seen_subcommand_from summary free-tier payg breakdown' -l period -d 'Period preset' -a 'today yesterday week month last-month quarter year'
+complete -c ${cli} -n '${helperPrefix}_seen_path usage; and __fish_seen_subcommand_from summary free-tier payg breakdown logs' -l from   -d 'Start date (YYYY-MM-DD)'
+complete -c ${cli} -n '${helperPrefix}_seen_path usage; and __fish_seen_subcommand_from summary free-tier payg breakdown logs' -l to     -d 'End date (YYYY-MM-DD)'
+complete -c ${cli} -n '${helperPrefix}_seen_path usage; and __fish_seen_subcommand_from summary free-tier payg breakdown' -l period -d 'Period preset' -a 'today yesterday week month last-month quarter year'
 complete -c ${cli} -n '__fish_seen_subcommand_from logs'                                 -l period -d 'Period preset' -a 'today yesterday week'
 complete -c ${cli} -n '__fish_seen_subcommand_from payg breakdown'                       -l days   -d 'Days to look back'
 complete -c ${cli} -n '__fish_seen_subcommand_from breakdown'                       -l model       -d 'Model ID (required)'
@@ -1600,7 +1614,7 @@ complete -c ${cli} -n '__fish_seen_subcommand_from yunqi; and __fish_seen_subcom
 # ── Global options ────────────────────────────────────────────────────────────
 complete -c ${cli} -l format -d 'Output format' -a 'table json text'
 complete -c ${cli} -s h -l help    -d 'Show help'
-complete -c ${cli} -s v -l version -d 'Show version'
+complete -c ${cli} -n 'not ${helperPrefix}_seen_path agent' -s v -l version -d 'Show version'
 `;
 }
 

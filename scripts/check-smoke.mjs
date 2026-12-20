@@ -38,6 +38,27 @@ function checkFrame(data, framePath, videoPath) {
 }
 try {
   const key = { QIANWEN_API_KEY: 'sk-offline-test' };
+  const managed = (args, input) =>
+    JSON.parse(run(['agent', ...args, '--format', 'json'], 0, key, input));
+  const session = managed([
+    'session',
+    'create',
+    '--agent-id',
+    'a1',
+    '--version',
+    '2',
+    '--env-id',
+    'env1',
+  ]);
+  const sid = ['--session-id', session.id];
+  const receipt = managed(
+    ['session', 'send', ...sid, '--body', '-'],
+    JSON.stringify({
+      input: [{ type: 'message', role: 'user', content: [{ type: 'text', text: '检查报告' }] }],
+    }),
+  );
+  assert.equal(receipt.data[0].id, 'event1');
+  assert.equal(managed(['session', 'stream', ...sid]).content[0].data.session_status, 'idle');
   const chat = ['chat', 'create', 'hello', '--format', 'json'];
   assert.equal(JSON.parse(run(chat, 2)).error.code, 'AUTH_REQUIRED');
   assert.equal(JSON.parse(run(chat, 0, key)).data.content, 'hello');

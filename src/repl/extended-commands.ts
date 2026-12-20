@@ -1,9 +1,12 @@
+import { managedFlags, managedSwitches, managedValues } from '../managed-agent.js';
+
 /** New command paths shared by readline, Bash, Zsh and Fish. Only static tokens
  * belong here. Plugin metadata must never be interpolated into shell code. */
 export const extraGroups = {
   api: 'Call OpenAPIs',
   rag: 'Manage and monitor knowledge bases, import documents and retrieve passages',
   memory: 'Manage long-term memories, user profiles and profile schemas',
+  agent: 'Manage hosted agents, environments, sessions and deployments',
   plugin: 'Manage CLI plugins',
   benefit: 'Inspect account benefits',
 };
@@ -33,6 +36,19 @@ export const extraCommands: Record<string, string[]> = {
   'benefit free-tier free-quota-only': ['status', 'set'],
   'subscription tokenplan addons': ['list'],
 };
+
+// Derive every intermediate group, including paths like "agent session resource".
+for (const path of Object.keys(managedFlags)) {
+  const [first, ...steps] = path.split(' ');
+  let group = first;
+  for (const child of steps) {
+    const siblings = (extraCommands[group] ??= []);
+    if (!siblings.includes(child)) siblings.push(child);
+    group += ' ' + child;
+  }
+}
+
+export const managedPathFlags = new Set(['--file', '--output', '--secret-out']);
 const pagination = ['--page', '--page-size', '--all', '--format'];
 const apiFlags = ['--api-key', '--format'];
 export const ragFileFlags = ['--file', '--file-id'];
@@ -51,6 +67,7 @@ export const memorySwitches = new Set([
   '--no-rerank',
 ]);
 export const extraFlags: Record<string, string[]> = {
+  ...managedFlags,
   'rag list': ['--page', '--page-size', '--index-name', ...apiFlags],
   'rag create': ['--name', '--description', ...ragFileFlags, '--wait', ...apiFlags],
   'rag update': ['--index-id', '--name', '--description', '--rerank-min-score', ...apiFlags],
@@ -164,6 +181,55 @@ export const bashFileCompletion = `local path
                 while IFS= read -r path; do COMPREPLY+=("$path"); done < <(compgen -f -- "$cur")
                 compopt -o filenames 2>/dev/null || true`;
 
+function pathChecks(shell: 'bash' | 'zsh', parts: string[]): string {
+  return parts
+    .map((word, i) =>
+      shell === 'bash'
+        ? `[ "\${COMP_WORDS[${i + 1}]}" = ${word} ]`
+        : `[[ "\${words[${i + 2}]}" == ${word} ]]`,
+    )
+    .join(' && ');
+}
+
+// Resolve agent options before generic --output, --status and --type handlers.
+// No values, especially credentials or user-defined names, come from a live request.
+export function managedValueCompletions(shell: 'bash' | 'zsh'): string {
+  const options = new Set(Object.values(managedFlags).flat());
+  const scalar = [...options].filter(
+    (name) =>
+      !managedSwitches.has(name) &&
+      !managedPathFlags.has(name) &&
+      name !== '--format' &&
+      name !== '--body',
+  );
+  const choices = Object.entries(managedValues).flatMap(([path, values]) =>
+    Object.entries(values).map(([flag, choices]) => {
+      const words = choices.join(' ');
+      const offer =
+        shell === 'bash'
+          ? `COMPREPLY=( $(compgen -W "${words}" -- "$cur") )`
+          : `compadd -- ${words}`;
+      return `    if [ "$prev" = ${flag} ] && ${pathChecks(shell, path.split(' '))}; then ${offer}; return 0; fi`;
+    }),
+  );
+  const body =
+    shell === 'bash'
+      ? `if [[ "$cur" == @* ]]; then
+          local path
+          while IFS= read -r path; do COMPREPLY+=("@$path"); done < <(compgen -f -- "\${cur#@}")
+          compopt -o filenames 2>/dev/null || true
+        fi`
+      : "compset -P '@' && _files";
+  return `  if ${pathChecks(shell, ['agent'])}; then
+${choices.join('\n')}
+    case "$prev" in
+      ${[...managedPathFlags].join('|')}) ${shell === 'bash' ? bashFileCompletion : '_files'}; return ;;
+      --body) ${body}; return 0 ;;
+      ${scalar.join('|')}) return 0 ;;
+    esac
+  fi`;
+}
+
 /** Compile deep paths first so a child's flags win over its parent's. */
 export function extraCompletions(shell: 'bash' | 'zsh' | 'fish', cli: string): string {
   const paths = Array.from(
@@ -179,8 +245,17 @@ export function extraCompletions(shell: 'bash' | 'zsh' | 'fish', cli: string): s
         const condition = [seen, ...children.map((sub) => `and not ${seen} ${sub}`)].join('; ');
         const prefix = `complete -c ${cli} -n '${condition}'`;
         return [
-          ...children.map((name) => `${prefix} -a ${name}`),
+          // Reusing the guard once keeps large groups from generating quadratic shell code.
+          ...(children.length ? [`${prefix} -f -a '${children.join(' ')}'`] : []),
           ...flags.map((name) => {
+            if (parts[0] === 'agent' && !managedSwitches.has(name)) {
+              const option = `${prefix} -l ${name.slice(2)}`;
+              if (managedPathFlags.has(name)) return `${option} -r`;
+              if (name === '--body') return `${option} -x -a '(__${cli}_agent_body)'`;
+              const values =
+                name === '--format' ? ['table', 'json', 'text'] : managedValues[key]?.[name];
+              return values ? `${option} -x -a '${values.join(' ')}'` : `${option} -x`;
+            }
             if (parts[0] === 'memory' && !memorySwitches.has(name)) {
               const option = `${prefix} -l ${name.slice(2)} -x`;
               if (name === '--plan') return `${option} -a '${memoryPlans.join(' ')}'`;
@@ -196,17 +271,12 @@ export function extraCompletions(shell: 'bash' | 'zsh' | 'fish', cli: string): s
           }),
         ].join('\n');
       }
-      const fileCases = flags.includes('--file')
-        ? `case "$prev" in --file) ${shell === 'bash' ? bashFileCompletion : '_files'}; return ;; --file-id) return 0 ;; esac; `
-        : '';
+      const fileCases =
+        parts[0] === 'rag' && flags.includes('--file')
+          ? `case "$prev" in --file) ${shell === 'bash' ? bashFileCompletion : '_files'}; return ;; --file-id) return 0 ;; esac; `
+          : '';
       const words = [...children, ...flags, '--help'].join(' ');
-      const checks = parts
-        .map((word, i) =>
-          shell === 'bash'
-            ? `[ "\${COMP_WORDS[${i + 1}]}" = ${word} ]`
-            : `[[ "\${words[${i + 2}]}" == ${word} ]]`,
-        )
-        .join(' && ');
+      const checks = pathChecks(shell, parts);
       return shell === 'bash'
         ? `  if [ "$COMP_CWORD" -gt ${parts.length} ] && ${checks}; then ${fileCases}COMPREPLY=( $(compgen -W "${words}" -- "$cur") ); return 0; fi`
         : `  if (( CURRENT > ${parts.length + 1} )) && ${checks}; then ${fileCases}compadd -- ${words}; return; fi`;

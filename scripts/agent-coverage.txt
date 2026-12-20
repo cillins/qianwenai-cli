@@ -1,0 +1,72 @@
+agent archive POST /agents/{agent_id}/archive
+agent create POST /agents
+agent credential archive POST /vaults/{vault_id}/credentials/{credential_id}/archive
+agent credential create POST /vaults/{vault_id}/credentials
+agent credential delete DELETE /vaults/{vault_id}/credentials/{credential_id}
+agent credential get GET /vaults/{vault_id}/credentials/{credential_id}
+agent credential list GET /vaults/{vault_id}/credentials
+agent credential update POST /vaults/{vault_id}/credentials/{credential_id}
+agent deployment archive POST /deployments/{deployment_id}/archive
+agent deployment create POST /deployments
+agent deployment get GET /deployments/{deployment_id}
+agent deployment get-run GET /deployment_runs/{deployment_run_id}
+agent deployment list GET /deployments
+agent deployment pause POST /deployments/{deployment_id}/pause
+agent deployment run POST /deployments/{deployment_id}/run
+agent deployment runs GET /deployments/{deployment_id}/runs
+agent deployment unpause POST /deployments/{deployment_id}/unpause
+agent deployment update POST /deployments/{deployment_id}
+agent env archive POST /environments/{environment_id}/archive
+agent env create POST /environments
+agent env delete DELETE /environments/{environment_id}
+agent env get GET /environments/{environment_id}
+agent env list GET /environments
+agent env update POST /environments/{environment_id}
+agent file delete DELETE /files/{file_id}
+agent file download GET /files/{file_id}/content
+agent file get GET /files/{file_id}
+agent file list GET /files
+agent file upload POST /files
+agent get GET /agents/{agent_id}
+agent list GET /agents
+agent session archive POST /sessions/{session_id}/archive
+agent session create POST /sessions
+agent session delete DELETE /sessions/{session_id}
+agent session events GET /sessions/{session_id}/events
+agent session get GET /sessions/{session_id}
+agent session list GET /sessions
+agent session resource create POST /sessions/{session_id}/resources
+agent session resource delete DELETE /sessions/{session_id}/resources/{resource_id}
+agent session resource get GET /sessions/{session_id}/resources/{resource_id}
+agent session resource list GET /sessions/{session_id}/resources
+agent session send POST /sessions/{session_id}/events
+agent session stream GET /sessions/{session_id}/events/stream
+agent session update POST /sessions/{session_id}
+agent skill create POST /skills
+agent skill delete DELETE /skills/{skill_id}
+agent skill download GET /skills/{skill_id}/versions/{version}/content
+agent skill get GET /skills/{skill_id}
+agent skill get-version GET /skills/{skill_id}/versions/{version}
+agent skill list GET /skills
+agent skill upload-version POST /skills/{skill_id}/versions
+agent skill versions GET /skills/{skill_id}/versions
+agent update POST /agents/{agent_id}
+agent usage summary POST /usage/summary
+agent usage trend POST /usage/trend
+agent vault archive POST /vaults/{vault_id}/archive
+agent vault create POST /vaults
+agent vault delete DELETE /vaults/{vault_id}
+agent vault get GET /vaults/{vault_id}
+agent vault list GET /vaults
+agent vault update POST /vaults/{vault_id}
+agent versions GET /agents/{agent_id}/versions
+agent webhook create POST /webhook_endpoints
+agent webhook delete DELETE /webhook_endpoints/{id}
+agent webhook disable POST /webhook_endpoints/{id}/disable
+agent webhook enable POST /webhook_endpoints/{id}/enable
+agent webhook events GET /webhook_endpoints/{id}/events
+agent webhook get GET /webhook_endpoints/{id}
+agent webhook list GET /webhook_endpoints
+agent webhook reset-secret POST /webhook_endpoints/{id}/reset_secret
+agent webhook test POST /webhook_endpoints/{id}/test
+agent webhook update PUT /webhook_endpoints/{id}

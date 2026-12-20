@@ -14,6 +14,7 @@ export const site = {
   authEndpoint: 'https://t.qianwenai.com',
   dashscopeEndpoint: 'https://dashscope.aliyuncs.com',
   agentInfraEndpoint: 'https://maas.qianwenaiapi.com',
+  managedAgentEndpoint: 'https://cn-beijing.maas.qianwenaiapi.com/api/v1/agentstudio',
   dashscopeEndpointName: 'dashscope',
   tokenPlanEndpoint: 'https://token-plan.maas.qianwenaiapi.com',
   websiteUrl: 'www.qianwenai.com',

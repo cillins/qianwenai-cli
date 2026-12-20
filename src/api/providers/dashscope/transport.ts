@@ -16,7 +16,7 @@ export function paymentTier(token: string): 'payg' | 'tokenplan' | 'other' {
 
 export interface TransportRequest {
   path: string;
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   headers?: Record<string, string>;
   timeoutMs?: number;
@@ -119,7 +119,14 @@ export class DashScopeTransport {
       ...req.headers,
       Authorization: `Bearer ${this.token}`,
     };
-    const body = req.rawBody ?? (req.body === undefined ? undefined : JSON.stringify(req.body));
+    // Let fetch generate the boundary for Agent Studio multipart uploads.
+    let body: string | FormData | undefined;
+    if (req.body instanceof FormData) {
+      delete headers['Content-Type'];
+      body = req.body;
+    } else {
+      body = req.rawBody ?? (req.body === undefined ? undefined : JSON.stringify(req.body));
+    }
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const stopTimer = (): void => {

@@ -24,6 +24,7 @@ const forge = [
   'qianwenai-docs',
   'qianwenai-rag',
   'qianwenai-memory',
+  'qianwenai-managed-agent',
   'qianwenai-ops-auth',
 ];
 const all = [...forge, 'qianwenai-usage', 'qianwenai-payment', 'qianwenai-cloud-deploy'];

@@ -7,9 +7,9 @@
 - **记忆库**　按用户保存和检索跨会话偏好，从指定对话提取事实记忆和用户画像，管理画像模板。
 - **图片与视频**　用 Qwen Image 生图或编辑图片，用万相 3.0 或 HappyWan 生成、编辑或延长视频。支持本地素材、首尾帧和多素材参考。
 - **模型与用量**　离线查看生图和视频模型支持的参数，登录后查询在线模型目录、用量、余额和账单。
-- **脚本与 Agent**　用 JSON 读取结果，按任务 ID 取回生成文件。完整版提供 [17 个中文技能](#agent-技能套件)，Forge 版包含其中 **14 个**。所有技能均可单独安装。
+- **脚本与 Agent**　用 JSON 读取结果，按任务 ID 取回生成文件。完整版提供 [18 个中文技能](#agent-技能套件)，Forge 版包含其中 **15 个**。所有技能均可单独安装。
 
-[安装与运行](#安装与运行) · [授权方式](#授权方式) · [知识库](#知识库管理与检索) · [记忆库](#记忆库与用户画像) · [图片](#图片生成与编辑) · [视频](#视频生成与参考素材) · [本地素材](#本地素材与-token-plan) · [命令导航](#命令导航) · [常见问题](#常见问题)
+[安装与运行](#安装与运行) · [授权方式](#授权方式) · [知识库](#知识库管理与检索) · [记忆库](#记忆库与用户画像) · [托管智能体](#managed-agent-托管智能体) · [图片](#图片生成与编辑) · [视频](#视频生成与参考素材) · [本地素材](#本地素材与-token-plan) · [命令导航](#命令导航) · [常见问题](#常见问题)
 
 ## 安装与运行
 
@@ -54,6 +54,7 @@ qianwenai --help
 | 对话、生成媒体、查询推理任务 | 推理 API Key | `qianwenai chat create "你好"`、`qianwenai task get TASK_ID` |
 | 管理和监控知识库、导入和检索文档 | 具有对应业务空间及操作权限的平台 API Key | `qianwenai rag list` |
 | 读写记忆、提取画像和管理模板 | 有记忆库访问权限的平台 API Key | `qianwenai memory list --user-id USER_ID` |
+| 管理托管智能体、运行会话和部署 | 北京地域对应业务空间的平台 API Key | `qianwenai agent list` |
 | 查看在线模型目录、工作空间、用量和账单 | 千问平台网页登录 | `qianwenai models list`、`qianwenai usage summary --period month` |
 
 ### 用 API Key 调用模型
@@ -307,6 +308,112 @@ qianwenai memory delete --node-id NODE_ID --yes
 qianwenai memory schema delete --schema-id SCHEMA_ID --yes
 ```
 
+## Managed Agent 托管智能体
+
+`qianwenai agent` 直接调用[千问 Managed Agents REST API](https://platform.qianwenai.com/docs/api-reference/agent-infra/managed-agents/introduction)。使用北京地域的平台 API Key，业务空间由 Key 决定。无需网页登录或另接 MCP。先用 `agent list` 和 `agent env list` 核对可用资源。创建会话、执行任务或触发部署可能产生[运行时、模型和工具费用](https://platform.qianwenai.com/docs/agent-infra/managed-agents/pricing/billing)。
+
+### 用已有 Agent 执行一次任务
+
+逐步执行，使用上一步返回的真实 ID。列表读取 `data[]`，需要下一页时把 `next_page` 原样传给同一命令的 `--page`。支持分页的命令用 `--limit` 指定每页 1–100 条。
+
+```sh
+qianwenai agent list --format json
+qianwenai agent env list --format json
+
+# 可加 --version 2 锁定版本，默认使用创建会话时的最新版本
+qianwenai agent session create --agent-id AGENT_ID --env-id ENV_ID --format json
+
+# 用创建结果中的 id 发送一次任务。返回的是提交回执
+qianwenai agent session send --session-id SESSION_ID --message "列出当前工作目录里的文件" --format json
+
+# 实时订阅。每行一个 JSON 事件，idle 或 terminated 时结束
+qianwenai agent session stream --session-id SESSION_ID --delta message --format json
+
+# 如果任务已经结束或订阅中断，通过历史事件取回结果
+qianwenai agent session get --session-id SESSION_ID --format json
+qianwenai agent session events --session-id SESSION_ID --order desc --limit 20 --format json
+```
+
+- **恢复与审批**　实时流可能错过订阅前的消息。断线时先看状态和历史，避免重复提交。仅当当前会话为 `idle` 且 `stop_reason.type=requires_action` 时才处理审批。`terminated` 可能保留旧的停止原因，请忽略。按 `pending_batch_id` 与 `pending_call_ids` 核对 `--type tool_approval_request` 事件，取得用户决定后再用 `session send --body @events.json` 回填。同一批审批独立提交。详见[事件格式和审批示例](https://platform.qianwenai.com/docs/api-reference/agent-infra/managed-agents/session/send-event)。
+- **中断与结束**　用 `session send --session-id SESSION_ID --interrupt` 中断当前轮。任务结束后按需用 `session archive --session-id SESSION_ID --yes` 终止会话并保留历史。删除会话会清除历史及挂载副本。生成的可下载产物可能继续保留。清理测试数据时，先记录产物 ID，删除会话后再用 `agent file list` 复查，按授权单独删除残留产物。
+
+### 新建与更新配置
+
+```sh
+qianwenai agent create --name report-review --model qwen3.8-max --system "按原文复核报告" --format json
+qianwenai agent env create --name reports --format json
+qianwenai agent versions --agent-id AGENT_ID --format json
+qianwenai agent get --agent-id AGENT_ID --version 1 --format json
+```
+
+复杂配置可用 `--body` 传 REST 请求体，接受内联 JSON 对象、`@文件路径` 或管道 `-`。交互模式请用内联或文件。与简写参数混用时，同一字段只提供一次。工具、云端技能、多智能体编排及沙箱依赖等嵌套项按[定义 Agent](https://platform.qianwenai.com/docs/agent-infra/managed-agents/build-agent/define-agent)填写。敏感工具应明确设置审批策略。以下示例只为主智能体开启读取工具，并要求每次审批。
+
+```sh
+qianwenai agent create --name report-reader --model qwen3.8-max --body - --format json <<'JSON'
+{
+  "tools": [{
+    "type": "builtin_toolkit",
+    "default_config": {"enabled": false, "permission_policy": {"type": "always_ask"}},
+    "configs": [{"name": "read", "enabled": true}]
+  }]
+}
+JSON
+```
+
+**更新 Agent 会全量替换配置。** 先读取最新版本，保留需要沿用的可写字段，去掉 ID、时间等只读字段，确认差异后执行 `qianwenai agent update --agent-id AGENT_ID --version CURRENT_VERSION --body @definition.json --yes`。文件中至少包含 `name` 和 `model.id`，省略的配置会被清空。遇到 409 重新核对版本，不自动重试。[Agent 归档](https://platform.qianwenai.com/docs/api-reference/agent-infra/managed-agents/agent/archive)后不再用于新会话，已有会话不受影响。平台没有提供永久删除 Agent 的接口。
+
+### 从本地上传文件并取回产物
+
+```sh
+qianwenai agent file upload --file ./report.txt --format json
+qianwenai agent file get --file-id FILE_ID --format json
+
+# 等 status 为 available 后再挂载，挂载成功后将返回的实际路径提供给 Agent
+qianwenai agent session resource create --session-id SESSION_ID --file-id FILE_ID --mount-path /uploads/report.txt --format json
+qianwenai agent session resource list --session-id SESSION_ID --format json
+
+# 执行任务后检查 downloadable，仅下载允许取回的文件
+qianwenai agent file list --session-id SESSION_ID --format json
+qianwenai agent file download --file-id ARTIFACT_ID --output ./results/report.md --format json
+```
+
+[普通上传](https://platform.qianwenai.com/docs/api-reference/agent-infra/managed-agents/file/upload)的原文件默认在业务空间内共享，挂载后才会生成仅当前会话可见的新副本。上传前请确认共享范围，单文件上限为 50 MB。`checking` 时查询原文件 ID，无需重新上传。[文件下载](https://platform.qianwenai.com/docs/api-reference/agent-infra/managed-agents/file/download)要求 `downloadable=true`，直传文件和沙箱副本通常不可下载。下载使用新路径，不覆盖已有文件。卸载挂载项使用 `--resource-id`，删除原文件使用 `--file-id`。
+
+### 部署、回调与用量
+
+```sh
+# 不传 schedule 时只创建手动部署
+qianwenai agent deployment create --name review --agent-id AGENT_ID --env-id ENV_ID --message "生成复核清单" --format json
+
+# 每次执行 run 都会触发一次任务
+qianwenai agent deployment run --deployment-id DEPLOYMENT_ID --yes --format json
+qianwenai agent deployment get-run --run-id RUN_ID --format json
+
+# 单个会话查累计用量，按工作空间或 Agent 查趋势时指定带时区的秒级时间
+qianwenai agent usage summary --session-id SESSION_ID --format json
+qianwenai agent usage trend --agent-id AGENT_ID --from 2026-12-01T00:00:00+08:00 --to 2026-12-02T00:00:00+08:00 --granularity hour --format json
+```
+
+- **定时执行**　创建或修改部署时，`--body '{"schedule":{"type":"cron","expression":"0 9 * * 1-5","timezone":"Asia/Shanghai"}}' --yes` 设置工作日上午 9 点执行。注意重复计费。运行记录显示 `succeeded` 后，用返回的 `session_id` 查询会话结果。部署只支持归档，归档后 `status` 仍可能显示 `active`，以 `archived_at` 为准。趋势分页传 `data.next_page_token` 给 `--page`。
+- **密钥和回调**　`agent credential create` 和 `update` 的凭据正文只接受 `--body @文件` 或 `--body -`。Webhook 创建或轮换时用 `--secret-out` 指向仓库外的新文件保存只返回一次的签名密钥，密钥不会打印到终端。请使用自己控制的公网回调地址，测试会实际发送事件。若收到 `11800016`，检查地址、订阅事件或请求参数。`webhook events` 返回空列表时，可用 `webhook get` 确认端点是否存在。删除、归档、触发部署、轮换密钥等操作需显式 `--yes`。
+- **云端技能**　`agent skill` 管理云端 ZIP 及版本，使用 `file upload` 返回的文件 ID 创建或上传新版本。[技能 ZIP](https://platform.qianwenai.com/docs/agent-infra/managed-agents/build-agent/skills) 上限为 10 MB，根目录需包含 `SKILL.md`。文件 `available` 后，技能仍需单独审核。遇到 `11300023` 时，用 `agent skill versions --skill-id SKILL_ID` 查看版本，等当前版本结束 `checking` 再上传。`upload-version` 可能返回包含 `latest_version` 的技能对象，按 `versions` 列表中的 `version` 和 `status` 确认新版本。只有 `active` 版本可挂载。`agent skill download` 通过临时 OSS 地址保存 ZIP。`qianwenai skills` 管理的是本地 Agent 技能包。
+
+### 命令索引
+
+以下 72 条命令对应[公开 API](https://platform.qianwenai.com/docs/api-reference/agent-infra/managed-agents/introduction)，均支持 `--help`。复杂字段支持 `--body`，响应中的凭据、环境变量和请求头等敏感字段会脱敏。实际模型、权限和资源状态以业务空间为准。
+
+| 命令前缀 | 操作 |
+| --- | --- |
+| `agent` | `list`、`get`、`create`、`update`、`versions`、`archive` |
+| `agent env`、`agent vault`、`agent credential` | 各有 `list`、`get`、`create`、`update`、`archive`、`delete` |
+| `agent session` | `list`、`get`、`create`、`update`、`archive`、`delete`、`send`、`events`、`stream` |
+| `agent session resource` | `list`、`get`、`create`、`delete` |
+| `agent file` | `list`、`get`、`upload`、`download`、`delete` |
+| `agent skill` | `list`、`get`、`create`、`delete`、`upload-version`、`versions`、`get-version`、`download` |
+| `agent deployment` | `list`、`get`、`create`、`update`、`pause`、`unpause`、`archive`、`run`、`runs`、`get-run` |
+| `agent webhook` | `list`、`get`、`create`、`update`、`delete`、`enable`、`disable`、`test`、`reset-secret`、`events` |
+| `agent usage` | `summary`、`trend` |
+
 ## 查看生图和视频模型能力
 
 `models capabilities` 读取本地适配表，显示型号、参数和限制。星号标记默认型号。JSON 中的 `source` 为 `local`，`account_checked` 为 `false`。它不会检查账号权限或模型是否在线。查看在线目录和价格请登录后使用 `models list`、`models search` 和 `models info`。
@@ -531,12 +638,12 @@ qianwenai video generate "镜头掠过湖面" \
 
 ## Agent 技能套件
 
-17 个中文技能统一维护在仓库根目录 [`skills/`](./skills/)。每个技能都有独立的 `SKILL.md`。CLI 和 npm 包直接从这里读取。克隆仓库、构建 CLI 或运行 `skills list` 均不会将技能安装到本地 Agent。
+18 个中文技能统一维护在仓库根目录 [`skills/`](./skills/)。每个技能都有独立的 `SKILL.md`。CLI 和 npm 包直接从这里读取。克隆仓库、构建 CLI 或运行 `skills list` 均不会将技能安装到本地 Agent。
 
 | 内置包 | 成员 | 适用场景 |
 | --- | --- | --- |
-| `qianwenai-forge-pack` | 14 个 | 选模、文本、视觉、生图、视频、语音合成与转写、音乐、3D、任务查询、文档检索、知识库、记忆库和鉴权 |
-| `qianwenai-pack` | 全部 17 个 | Forge 全部能力，另含用量账单、支付和云部署 |
+| `qianwenai-forge-pack` | 15 个 | 选模、文本、视觉、生图、视频、语音合成与转写、音乐、3D、任务查询、文档检索、知识库、记忆库、托管智能体和鉴权 |
+| `qianwenai-pack` | 全部 18 个 | Forge 全部能力，另含用量账单、支付和云部署 |
 
 ### 设计原则
 
@@ -572,7 +679,7 @@ qianwenai skills install @qianwenai-cli/qianwenai-video-generation --dir "$skill
 
 ### 技能与示例
 
-向加载了技能的 Agent 描述需求即可。点击技能名可查看完整说明和 CLI 命令。前 14 个技能包含在两个包中，最后 3 个仅在完整版中提供。
+向加载了技能的 Agent 描述需求即可。点击技能名可查看完整说明和 CLI 命令。前 15 个技能包含在两个包中，最后 3 个仅在完整版中提供。
 
 | 技能 | 用途 | 触发示例 |
 | --- | --- | --- |
@@ -589,6 +696,7 @@ qianwenai skills install @qianwenai-cli/qianwenai-video-generation --dir "$skill
 | [qianwenai-docs](./skills/qianwenai-docs/SKILL.md) | 检索平台文档，核对 API 字段和用法 | 查千问文档中 HappyWan 返回尾帧的参数和结果字段，附原文链接。 |
 | [qianwenai-rag](./skills/qianwenai-rag/SKILL.md) | 管理知识库与文档、跟踪导入、检索原文、查看检索监控和存储用量 | 查售后库最近 7 天的峰值 QPS，看看索引还剩多少空间。 |
 | [qianwenai-memory](./skills/qianwenai-memory/SKILL.md) | 按用户和记忆库读写事实与技能记忆、跟踪异步提取、查询画像明细和管理模板 | 在千问记忆库中查找 u_42 对周报格式的偏好。 |
+| [qianwenai-managed-agent](./skills/qianwenai-managed-agent/SKILL.md) | 管理千问托管智能体和环境、下发任务、取回产物、追踪部署和用量 | 查昨天报表部署的运行结果，下载可用产物。 |
 | [qianwenai-ops-auth](./skills/qianwenai-ops-auth/SKILL.md) | 登录、配置密钥和排查权限 | 已网页登录，为什么生图仍提示 401？ |
 | [qianwenai-usage](./skills/qianwenai-usage/SKILL.md) | 查询用量、账单、额度和订阅 | 查本月按量用量和费用最高的模型。 |
 | [qianwenai-payment](./skills/qianwenai-payment/SKILL.md) | 查询余额、充值或购买套餐 | 查可用余额和个人版月价，只询价。 |
@@ -600,7 +708,7 @@ qianwenai skills install @qianwenai-cli/qianwenai-video-generation --dir "$skill
 
 | 功能 | 命令组 |
 | --- | --- |
-| 模型、知识库、记忆库、资料和技能 | `models`、`rag`、`memory`、`docs`、`skills` |
+| 模型、知识库、记忆库、托管智能体、资料和技能 | `models`、`rag`、`memory`、`agent`、`docs`、`skills` |
 | 模型推理 | `chat`、`image`、`video`、`audio`、`model3d`、`music`、`task` |
 | 身份和管理 | `auth`、`workspace`、`usage`、`billing`、`subscription`、`benefit` |
 | 工单、活动和扩展 | `support`、`yunqi`、`api`、`plugin` |
@@ -662,7 +770,7 @@ npm run check:upstream
 npm pack
 ```
 
-`check:skills` 在隔离目录禁用外网，校验内置技能的单项安装、整包安装、重复执行和冲突保护。`check:commands` 从构建产物读取帮助，离线核对官方基线的 64 个命令、258 项参数和本项目的扩展与改名，视频首帧按 `--first-frame` 检查。`check:smoke` 使用模拟网关验证构建产物的知识库和文档管理、检索监控与存储用量、服务发现、检索与重排、记忆读写和画像查询、上传、生成、用量和离线查询等流程。单独运行 `npm run check:video` 可验证视频参考输入、模式切换与错误处理。`check:upstream` 在线读取官方文档，输出与 `scripts/cli-coverage.txt` 的语法差异，不执行下载内容。核对语义和测试后再更新清单。
+`check:skills` 在隔离目录禁用外网，校验内置技能的单项安装、整包安装、重复执行和冲突保护。`check:commands` 从构建产物读取帮助，离线核对官方基线的 64 个命令、258 项参数和本项目的扩展与改名，视频首帧按 `--first-frame` 检查。`check:smoke` 使用模拟网关验证构建产物的知识库和文档管理、检索监控与存储用量、服务发现、检索与重排、记忆读写和画像查询、托管会话与事件订阅、上传、生成、用量和离线查询等流程。单独运行 `npm run check:video` 可验证视频参考输入、模式切换与错误处理。`check:upstream` 在线读取官方文档，输出与 `scripts/cli-coverage.txt` 的语法差异，不执行下载内容。核对语义和测试后再更新清单。
 
 版本号由本项目单独维护。`update` 和 `version --check` 查询 npm 上的 `qianwenai-cli`，不会自动安装。未查到版本时按无可用更新处理。云栖活动、账号权益、套餐及其他线上能力依赖平台开放情况。命令和参数检查无法验证真实账号权限、价格或业务结果。
 

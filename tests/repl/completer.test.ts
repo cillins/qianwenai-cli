@@ -85,6 +85,46 @@ describe('isSubsequence', () => {
 // ── Tab completer ────────────────────────────────────────────────────
 
 describe('tabCompleter', () => {
+  it('distinguishes managed resources, event inputs and repeated filter values', () => {
+    expect(tabCompleter('qianwenai agent session resource get --r')[0]).toEqual(['--resource-id']);
+    expect(tabCompleter('agent session events --type ')[0]).toEqual([]);
+    expect(tabCompleter('agent session events --type message --ty')[0]).toEqual(['--type']);
+    expect(tabCompleter('agent session stream --delta message --de')[0]).toEqual(['--delta']);
+    expect(tabCompleter('agent webhook create --event a --ev')[0]).toEqual(['--event']);
+    expect(tabCompleter('agent session list --status idle --st')[0]).toEqual(['--status']);
+    expect(tabCompleter('agent deployment list --status paused ')[0]).not.toContain('--status');
+    expect(tabCompleter('agent session list --status ')[0]).toEqual([
+      'idle',
+      'running',
+      'terminated',
+    ]);
+    expect(tabCompleter('agent deployment list --status ')[0]).toEqual(['active', 'paused']);
+    expect(tabCompleter('agent skill list --source ')[0]).toEqual(['official', 'customer']);
+    expect(tabCompleter('agent session send --interrupt ')[0].sort()).toEqual(
+      ['--session-id', '--format', '--api-key', '--help'].sort(),
+    );
+    expect(tabCompleter('agent list --include-archived --p')[0]).toEqual(['--page']);
+  });
+
+  it('offers local paths only on Tab for managed transfers and @file input', () => {
+    for (const arg of [
+      'file upload --file',
+      'file download --output',
+      'skill download --output',
+      'webhook create --secret-out',
+      'create --body',
+    ]) {
+      const prefix = arg.endsWith('--body') ? '@' : '';
+      const line = `agent ${arg} ${prefix}package.j`;
+      expect(tabCompleter(line)).toEqual([[`${prefix}package.json`], `${prefix}package.j`]);
+      expect(getGhostSuffix(line)).toBe('');
+    }
+    expect(tabCompleter('agent create --body package.j')[0]).toEqual([]);
+    expect(tabCompleter('agent file upload --file a.zip ')[0]).not.toContain('--file');
+    expect(tabCompleter('agent create --api-key ')[0]).toEqual([]);
+    expect(tabCompleter('models list --output ')[0]).toContain('audio');
+  });
+
   it('distinguishes the memory, profile and schema commands', () => {
     expect(getGhostSuffix('qianwenai mem')).toBe('ory');
     expect(tabCompleter('memory profile ')[0]).toEqual(['get', '--help']);
