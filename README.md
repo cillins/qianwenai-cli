@@ -3,7 +3,7 @@
 `qianwenai` 是千问 AI 平台的命令行工具。你可以直接在终端里调用模型，也可以把这些命令用在脚本和 AI Agent 中。
 
 - **对话与语音**　用 Qwen 回答问题、提取截图中的表格，把录音转成文字，或为文案合成旁白。
-- **知识库**　创建和维护千问知识库，导入本地文档并跟踪进度，单库或跨库检索原文和出处，查看检索流量和索引存储用量。
+- **知识库**　创建文档、表格、图片或音视频知识库，按文件或类目导入，管理切片，检索原文和出处，查看检索流量和索引存储用量。
 - **记忆库**　按用户保存和检索跨会话偏好，从指定对话提取事实记忆和用户画像，管理画像模板。
 - **图片与视频**　用 Qwen Image 生图或编辑图片，用万相 3.0 或 HappyWan 生成、编辑或延长视频。支持本地素材、首尾帧和多素材参考。
 - **模型与用量**　离线查看生图和视频模型支持的参数，登录后查询在线模型目录、用量、余额和账单。
@@ -149,11 +149,11 @@ qianwenai subscription tokenplan status
 
 ## 知识库管理与检索
 
-`rag` 提供 13 个命令，通过 REST API 管理千问业务空间里的知识库、导入文档、检索原文和[查看监控与存储用量](#查看监控与存储用量)。使用具有相应权限的[平台 API Key](#用-api-key-调用模型)，无需网页登录或配置 MCP。默认网关为 `https://maas.qianwenaiapi.com`。查千问平台公开的开发文档请用 `docs search`。
+`rag` 提供 18 个命令，通过 REST API 管理千问业务空间里的知识库、导入文档、[查看和维护切片](#查看和维护切片)、检索原文和[查看监控与存储用量](#查看监控与存储用量)。使用具有相应权限的[平台 API Key](#用-api-key-调用模型)，无需网页登录或配置 MCP。默认网关为 `https://maas.qianwenaiapi.com`。查千问平台公开的开发文档请用 `docs search`。
 
 ### 建库和导入文档
 
-已有知识库可直接用 [`rag list`](#查一个知识库) 找到 ID，跳过创建。新库采用标准版文档搜索，使用平台存储、`text-embedding-v4` 和 600 字符切片。**知识库从创建到删除按运行时长计费**，向量化、检索和重排等可能另计，详见[计费说明](https://platform.qianwenai.com/docs/agent-infra/rag/settings/billing)。
+已有知识库可直接用 [`rag list`](#查一个知识库) 找到 ID，跳过创建。默认创建标准版文档库，使用 `text-embedding-v4`，切片大小为 600。**知识库从创建到删除按运行时长计费**，向量化、检索和重排等可能另计，详见[计费说明](https://platform.qianwenai.com/docs/agent-infra/rag/settings/billing)。
 
 ```sh
 # 上传本地文件，建库并等待索引完成
@@ -170,16 +170,82 @@ qianwenai rag doc status --index-id INDEX_ID --job-id JOB_ID --wait --format jso
 qianwenai rag doc list --index-id INDEX_ID --page 1 --page-size 20 --format json
 ```
 
-- **选择文件**　[`create`](https://platform.qianwenai.com/docs/api-reference/agent-infra/rag/search/create-index-v2) 和 [`doc add`](https://platform.qianwenai.com/docs/api-reference/agent-infra/rag/search/submit-job) 至少需要一个 `--file` 或 `--file-id`。两者均可重复，也可混用。仅导入指定的文件。
+- **选择来源**　[`create`](https://platform.qianwenai.com/docs/api-reference/agent-infra/rag/search/create-index-v2) 和 [`doc add`](https://platform.qianwenai.com/docs/api-reference/agent-infra/rag/search/submit-job) 每次选择一种范围。指定文件用 `--file` 或 `--file-id`，可重复或混用。导入整个类目用 `--category-id`，可重复，不能与文件参数混用。请先核对类目包含的文件。
 - **本地上传**　`--file` 接受本地路径或 `file://` 地址。CLI 先检查整批文件，再逐个上传到千问数据中心的默认类目，注册并等待解析，每份文件最多等 10 分钟。已有数据中心文件可用 `--file-id FILE_ID` 跳过上传。确认资料允许上传后再执行。
-- **跟踪导入**　创建和追加默认在提交索引任务后返回 `index_id`、`job_id`、`file_ids` 和 `ingestion_status`。`doc status` 默认查询当前进度。三个命令均可加 `--wait` 等待索引完成，最多 5 分钟。CLI 会检查各文档的状态，部分失败也会以非零退出码结束。等待超时不会取消云端任务，保留 ID 继续查询，避免重复建库或上传。
+- **跟踪导入**　创建和追加默认在提交索引任务后返回 `index_id`、`job_id` 和 `ingestion_status`，并按来源返回 `file_ids` 或 `category_ids`。`doc status` 默认查询当前进度。三个命令均可加 `--wait` 等待索引完成，最多 5 分钟。CLI 会检查各文档的状态，部分失败也会以非零退出码结束。等待超时不会取消云端任务，保留 ID 继续查询，避免重复建库或上传。
 - **修改设置**　[`update`](https://platform.qianwenai.com/docs/api-reference/agent-infra/rag/kb/update-index) 至少指定名称、描述或重排序最低分数（0–1）中的一项。名称为 1–20 个字母、汉字、数字或 `:_-.` 中的字符。建库时未传描述则沿用名称。
 
-### 删除文档或知识库
+#### 选择知识库类型和场景
 
-先用 `rag doc list` 核对 `rows[].doc_id`，用 `rag list` 核对 `rows[].id`。**以下是两个独立的不可逆操作，按需选用。** 缺少 `--yes` 时 CLI 会在本地拒绝执行。
+`rag create` 可只指定 `--type`，也可只指定 `--scene` 让 CLI 推断类型。两者同时使用时必须匹配。
+
+| `--type` | `--scene` 可选值 | 选择建议 |
+| --- | --- | --- |
+| `document`（默认） | `basic_document_qa`（默认）、`visual_perception_qa`、`lite_document_qa` | 基础文档问答、富文档视觉理解或极速问答 |
+| `table` | `basic_table_qa` | 结构化表格查询 |
+| `image` | `image_qa` | 图片问答 |
+| `multimedia` | `basic_multimedia_qa` | 音视频搜索 |
+
+- 文档库可用 `--embedding-model` 和 `--chunk-size`（1–6000）修改默认向量模型和切片大小。其他类型不会自动带入文档库的默认值。
+- `image_qa` 和 `visual_perception_qa` 必须指定 `--multimodal-embedding-model`。存储类型 `--sink-type` 默认 `DEFAULT`。极速问答只支持 `BUILT_IN`，CLI 会自动选择。
 
 ```sh
+# 按需选择一个建库示例，分别使用数据中心的文件或整个类目
+qianwenai rag create --name "极速问答" --scene lite_document_qa --file-id FILE_ID --wait --format json
+qianwenai rag create --name "产品图片" --type image --multimodal-embedding-model qwen3-vl-embedding --category-id CATEGORY_ID --format json
+```
+
+#### 为本次导入选择切片方式
+
+`rag doc add` 的切片参数只用于本次导入。可加 `--enable-headers` 提取标题。
+
+| `--chunk-mode` | 切分方式 | 配套参数 |
+| --- | --- | --- |
+| `h1` 至 `h5` | 按对应层级的标题 | 可选 `--chunk-size`（1–6000，默认 500） |
+| `length` | 固定长度 | 必填 `--chunk-size`（1–6000），可选 `--overlap-size`（0–1024） |
+| `page` | 按页 | 无需额外参数 |
+| `regex` | 按正则表达式 | 必填 `--separator` |
+
+```sh
+qianwenai rag doc add --index-id INDEX_ID --file ./faq.md --chunk-mode h2 --chunk-size 1200 --wait
+qianwenai rag doc add --index-id INDEX_ID --category-id CATEGORY_ID --chunk-mode length --chunk-size 600 --overlap-size 100 --wait
+qianwenai rag doc add --index-id INDEX_ID --file-id FILE_ID --chunk-mode regex --separator '^第[0-9]+章' --enable-headers
+```
+
+### 查看和维护切片
+
+先用 `rag doc details` 查看文档的解析状态和切片参数，再用 `rag chunk list` 核对实际切片。省略 `--doc-id` 可查看整个知识库的切片。
+
+```sh
+# 文档详情每页默认 10 条，最多 10 条
+qianwenai rag doc details --index-id INDEX_ID --page 1 --page-size 10 --format json
+
+# 切片每页默认 20 条，最多 100 条
+qianwenai rag chunk list --index-id INDEX_ID --doc-id DOC_ID --page 1 --page-size 20 --format json
+```
+
+文档详情的 `rows[].doc_id` 用作 `--doc-id`。切片列表返回顶层 `nodes[]`。修改前从同一条记录的 `metadata` 读取 `_id`（`--chunk-id`）、`doc_id`（`--data-id`）和 `is_displayed_chunk_content`（是否参与检索）。
+
+```sh
+# 向文档库的指定文件新增一条切片
+qianwenai rag chunk add --index-id INDEX_ID --data-id FILE_ID --title "配送" --content "工作日下单，通常在两个工作日内发货。" --format json
+
+# 修改一条原来不参与检索的切片，保留其检索状态
+qianwenai rag chunk update --index-id INDEX_ID --chunk-id CHUNK_ID --data-id FILE_ID --content "工作日下单，通常在三个工作日内发货。" --no-displayed --format json
+```
+
+- **新增**　文档库正文为 1–6000 字符，标题可选（1–50 字符），可传入最多 10 个 `--image-url`。[新增切片](https://platform.qianwenai.com/docs/api-reference/agent-infra/rag/chunks/add-chunk)不支持音视频库。表格库和图片库仅支持 Excel 连接器，使用 `--request @chunk.json`，例如 `{"dataId":"FILE_ID","field":{"商品名":"耳机","单价":299}}`。`field` 中的键必须对应实际表头，不能再混用 `--content`、`--title` 或 `--image-url`。
+- **修改**　[更新切片](https://platform.qianwenai.com/docs/api-reference/agent-infra/rag/chunks/update-chunk)时传完整正文（10–6000 字符，且不超过建库时的分段上限）。省略 `--title` 保留原题。`--title ""` 会提交空字符串，实测平台即使返回成功也可能保留原标题。CLI 会提示用 `chunk list` 复核。**必须明确选择 `--displayed` 或 `--no-displayed`**。只改正文时沿用原值，`true` 传前者，`false` 传后者。原值不明时先核实。
+- **复查**　写入后用 `rag chunk list` 回读内容和检索状态。若未收到明确的成功回执，先核对现有切片，避免重复写入。
+
+### 删除切片、文档或知识库
+
+用 `rag chunk list` 核对 `nodes[].metadata._id`，用 `rag doc list` 核对 `rows[].doc_id`，用 `rag list` 核对 `rows[].id`。**以下三个操作均不可逆，请只执行符合目标范围的一条。** 缺少 `--yes` 时 CLI 会在本地拒绝执行。
+
+```sh
+# 仅删除指定切片，单次最多 10 个不同的 ID
+qianwenai rag chunk delete --index-id INDEX_ID --chunk-id CHUNK_1 --chunk-id CHUNK_2 --yes
+
 # 仅从指定知识库移除这份文档及关联切片
 qianwenai rag doc delete --index-id INDEX_ID --doc-id DOC_ID --yes
 
@@ -191,11 +257,13 @@ qianwenai rag delete --index-id INDEX_ID --yes
 
 - **文档列表可能短暂滞后。** 本次联调中，`rag doc delete` 的 `deleted` 已包含目标 ID，紧接着执行 `rag doc list` 仍能看到该文档，约 1 秒后复查才消失。实际同步时间可能不同。
 - **只重试查询，避免重复删除。** 如果 `deleted` 未列出目标 ID，或列表仍有旧记录，稍等片刻再用 `rag doc list --index-id INDEX_ID --format json` 按 `rows[].doc_id` 复查。确认文档已移除前，记得检查所有分页。
-- 两个删除命令都不会主动删除数据中心源文件或关联服务。平台自动创建的服务在删库后可能仍然存在。需要清理时，先核对服务的绑定关系。
+- 上述命令不会主动删除数据中心源文件或关联服务。平台自动创建的服务在删库后可能仍然存在。需要清理时，先核对服务的绑定关系。
 
 ### 查一个知识库
 
 先用 `rag list` 找到目标库，把 `INDEX_ID` 换成返回的知识库 ID。检索前请确认该库已有解析完成的文档。
+
+**隐藏切片**　平台检索接口可能返回标记为隐藏的切片。`retrieve` 和 `search` 会过滤 `metadata.is_displayed_chunk_content` 明确为 `false` 的片段，再执行本地重排或截取。服务端返回的总数保持原值。管理命令 `chunk list` 仍展示隐藏切片。隐藏不能替代访问权限控制。
 
 ```sh
 qianwenai rag list
@@ -215,7 +283,7 @@ qianwenai rag retrieve --index-id INDEX_ID --query "退款申请期限" --dense-
 
 ### 跨库检索
 
-先用 `rag service list` 查找已发布的[知识检索服务](https://platform.qianwenai.com/docs/api-reference/agent-infra/rag/knowledge/search)，核对 `rows[].pipeline_list` 中的关联库。把 `rows[].agent_id` 填到 `--agent-id`，`rag search` 会沿用该服务的检索范围和排序策略。三个列表命令都支持 `--page` 和 `--page-size`。
+先用 `rag service list` 查找已发布的[知识检索服务](https://platform.qianwenai.com/docs/api-reference/agent-infra/rag/knowledge/search)，核对 `rows[].pipeline_list` 中的关联库。把 `rows[].agent_id` 填到 `--agent-id`，`rag search` 会沿用该服务的检索范围和排序策略。列表查询支持 `--page` 和 `--page-size`。
 
 ```sh
 qianwenai rag service list --format json
@@ -223,7 +291,7 @@ qianwenai rag search --agent-id SEARCH_ID --query "退货运费由谁承担" --f
 qianwenai rag search --agent-id SEARCH_ID --query "退货运费由谁承担" --limit 5 --format json
 ```
 
-`rag search` 默认输出服务返回的全部片段。可用 `--limit N` 按服务端排序只取前 N 条，N 必须是正整数。这个限制只在 CLI 本地生效，不改变服务的召回数量或排序策略。JSON 中的 `data.total` 保留服务端原值，实际输出条数以 `data.nodes` 的长度为准。
+`rag search` 默认输出过滤隐藏切片后的全部片段。可用 `--limit N` 按服务端排序只取前 N 条，N 必须是正整数。这个限制只在 CLI 本地生效，不改变服务的召回数量或排序策略。JSON 中的 `data.total` 保留服务端原值，实际输出条数以 `data.nodes` 的长度为准。
 
 JSON 中的 `data.nodes[]` 包含原文 `text`、分数 `score` 和来源信息 `metadata`。Agent 可以据此比较不同渠道的退货条款，回答时标注对应的文档名和页码。检索完成后，CLI 直接返回结果，不再调用模型生成回答。
 
@@ -746,7 +814,7 @@ qianwenai skills install @qianwenai-cli/qianwenai-video-generation --dir "$skill
 | [qianwenai-3d-generation](./skills/qianwenai-3d-generation/SKILL.md) | 从文字或单张图片生成 3D 模型 | 用 Tripo 把这张花瓶照片做成 3D 模型，纹理要精细。 |
 | [qianwenai-task](./skills/qianwenai-task/SKILL.md) | 按已有任务 ID 查进度、取回文件或转写结果 | 刚才的视频等超时了，用原任务 ID 下载到 `results/`，不要重新生成。 |
 | [qianwenai-docs](./skills/qianwenai-docs/SKILL.md) | 检索平台文档，核对 API 字段和用法 | 查千问文档中 HappyWan 返回尾帧的参数和结果字段，附原文链接。 |
-| [qianwenai-rag](./skills/qianwenai-rag/SKILL.md) | 管理知识库与文档、跟踪导入、检索原文、查看检索监控和存储用量 | 查售后库最近 7 天的峰值 QPS，看看索引还剩多少空间。 |
+| [qianwenai-rag](./skills/qianwenai-rag/SKILL.md) | 管理知识库、文档与切片，跟踪导入，检索原文，查看监控和存储用量 | 查售后库最近 7 天的峰值 QPS，看看索引还剩多少空间。 |
 | [qianwenai-memory](./skills/qianwenai-memory/SKILL.md) | 按用户和记忆库读写事实与技能记忆、跟踪异步提取、查询画像明细和管理模板 | 在千问记忆库中查找 u_42 对周报格式的偏好。 |
 | [qianwenai-managed-agent](./skills/qianwenai-managed-agent/SKILL.md) | 管理千问托管智能体和环境、下发任务、取回产物、追踪部署和用量 | 查昨天报表部署的运行结果，下载可用产物。 |
 | [qianwenai-ops-auth](./skills/qianwenai-ops-auth/SKILL.md) | 登录、配置密钥和排查权限 | 已网页登录，为什么生图仍提示 401？ |

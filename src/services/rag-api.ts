@@ -52,16 +52,22 @@ export function createRagApi(transport: DashScopeTransport): RagApi {
       body: method === 'GET' ? undefined : fields,
     });
     const data = unpack(result);
-    if (data !== result && (data.success === false || data.error)) checkResult(data, 'RAG');
-    // Index deletion has no result fields to validate. Preserve its explicit
-    // acknowledgement even on gateways that return an empty data object.
-    if (path.endsWith('/delete')) {
+    // These writes have no entity to validate. Require a positive receipt from
+    // the envelope and reject contradictory failures inside data as well.
+    const chunkWrite = /\/chunk\/(create|update|delete)$/.test(path);
+    if (chunkWrite || path.endsWith('/delete')) {
       if (data !== result) checkResult(data, 'RAG');
-      if (result.success !== true && result.code !== 'Success') {
+      if (
+        (result.success !== true && result.code !== 'Success') ||
+        (result.data != null && !isRagObject(result.data))
+      ) {
+        const target = chunkWrite ? 'rag chunk list' : 'rag list';
         throw ragError(
-          withRequestId('Missing deletion receipt. Check rag list before retrying.', result),
+          withRequestId('Missing write receipt. Check ' + target + ' before retrying.', result),
         );
       }
+    } else if (data !== result && (data.success === false || data.error)) {
+      checkResult(data, 'RAG');
     }
     return data;
   };

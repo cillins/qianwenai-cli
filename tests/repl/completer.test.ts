@@ -248,6 +248,66 @@ describe('tabCompleter', () => {
     }
   });
 
+  it('offers the RAG operation enums without changing order type suggestions', () => {
+    expect(tabCompleter('rag create --type ')[0]).toEqual([
+      'document',
+      'table',
+      'image',
+      'multimedia',
+    ]);
+    expect(tabCompleter('rag create --scene lite')[0]).toEqual(['lite_document_qa']);
+    expect(tabCompleter('rag create --sink-type ')[0]).toEqual(['DEFAULT', 'BUILT_IN']);
+    expect(tabCompleter('rag doc add --chunk-mode ')[0]).toEqual([
+      'h1',
+      'h2',
+      'h3',
+      'h4',
+      'h5',
+      'length',
+      'page',
+      'regex',
+    ]);
+    expect(tabCompleter('subscription orders --type ')[0]).toEqual([
+      'purchase',
+      'renew',
+      'upgrade',
+    ]);
+    expect(tabCompleter('rag doc det')[0]).toEqual(['details']);
+    expect(tabCompleter('rag doc add --enable-headers --ch')[0]).toEqual([
+      '--chunk-mode',
+      '--chunk-size',
+    ]);
+  });
+
+  it('keeps category and file imports separate while allowing repeated sources', () => {
+    for (const command of ['rag create', 'rag doc add']) {
+      expect(tabCompleter(command + ' --category-id ')[0]).toEqual([]);
+      const categories = tabCompleter(command + ' --category-id c1 ')[0];
+      expect(categories).toContain('--category-id');
+      expect(categories).not.toContain('--file');
+      expect(categories).not.toContain('--file-id');
+      expect(tabCompleter(command + ' --file-id=d1 ')[0]).not.toContain('--category-id');
+    }
+  });
+
+  it('completes request files and keeps chunk flags compatible with their inputs', () => {
+    const line = 'rag chunk add --request @package.j';
+    expect(tabCompleter(line)).toEqual([['@package.json'], '@package.j']);
+    expect(getGhostSuffix(line)).toBe('');
+    const native = tabCompleter('rag chunk add --request @chunk.json ')[0];
+    for (const field of ['--content', '--title', '--image-url']) {
+      expect(native).not.toContain(field);
+    }
+    expect(native).toContain('--data-id');
+    const fields = tabCompleter('rag chunk add --image-url https://example.org/1.png ')[0];
+    expect(fields).toContain('--image-url');
+    expect(fields).not.toContain('--request');
+    expect(tabCompleter('rag chunk update --content ')[0]).toEqual([]);
+    expect(tabCompleter('rag chunk update --displayed ')[0]).not.toContain('--no-displayed');
+    expect(tabCompleter('rag chunk update --no-displayed ')[0]).not.toContain('--displayed');
+    expect(tabCompleter('rag chunk delete --chunk-id a --ch')[0]).toEqual(['--chunk-id']);
+  });
+
   it('offers monitor periods only for RAG monitoring and keeps storage options minimal', () => {
     expect(tabCompleter('rag mon')[0]).toEqual(['monitor']);
     expect(getGhostSuffix('rag stor')).toBe('age');

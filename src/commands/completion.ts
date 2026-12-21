@@ -3,7 +3,7 @@ import {
   bashFileCompletion,
   extraGroups,
   extraCompletions,
-  managedValueCompletions,
+  scopedValueCompletions,
 } from '../repl/extended-commands.js';
 import {
   COMMAND_FLAGS,
@@ -32,7 +32,6 @@ type ShellType = 'zsh' | 'bash' | 'fish';
 
 const imageModels = COMMAND_FLAG_VALUES['image generate']['--model'].join(' ');
 const imageSizes = COMMAND_FLAG_VALUES['image generate']['--size'].join(' ');
-const ragMonitorPeriods = COMMAND_FLAG_VALUES['rag monitor']['--period'].join(' ');
 const memoryPlans = COMMAND_FLAG_VALUES['memory search']['--plan'].join(' ');
 const memoryTypes = COMMAND_FLAG_VALUES['memory search']['--memory-type'].join(' ');
 const videoValues = COMMAND_FLAG_VALUES['video generate'];
@@ -116,19 +115,13 @@ ${fnName}() {
   local cur="\${words[-1]}" prev="\${words[-2]}"
 
   # ── Option value completions (global, position-independent) ──────────────
-${managedValueCompletions('zsh')}
+${scopedValueCompletions('zsh')}
   case "$prev" in
     --format)      compadd table json text; return ;;
     --edition)     compadd all individual team; return ;;
     --billing-cycle) compadd monthly quarterly yearly; return ;;
     --granularity) compadd day month; return ;;
-    --period)
-      if [[ "\${words[2]}" == rag && "\${words[3]}" == monitor ]]; then
-        compadd ${ragMonitorPeriods}
-      else
-        compadd today yesterday week month last-month quarter year
-      fi
-      return ;;
+    --period)      compadd today yesterday week month last-month quarter year; return ;;
     --shell)       compadd bash zsh fish; return ;;
     --input|--output|--modality) compadd text image audio video; return ;;
     --charge-type) compadd all postpaid prepaid; return ;;
@@ -883,7 +876,7 @@ function generateBashCompletion(): string {
   third="\${COMP_WORDS[3]}"
 
   # ── Option value completions ──────────────────────────────────────────────
-${managedValueCompletions('bash')}
+${scopedValueCompletions('bash')}
   case "$prev" in
     --format)
       COMPREPLY=( $(compgen -W "table json text" -- "$cur") ); return 0 ;;
@@ -894,9 +887,7 @@ ${managedValueCompletions('bash')}
     --granularity)
       COMPREPLY=( $(compgen -W "day month" -- "$cur") ); return 0 ;;
     --period)
-      local periods="today yesterday week month last-month quarter year"
-      if [[ "$cmd" == rag && "$sub" == monitor ]]; then periods="${ragMonitorPeriods}"; fi
-      COMPREPLY=( $(compgen -W "$periods" -- "$cur") ); return 0 ;;
+      COMPREPLY=( $(compgen -W "today yesterday week month last-month quarter year" -- "$cur") ); return 0 ;;
     --shell)
       COMPREPLY=( $(compgen -W "bash zsh fish" -- "$cur") ); return 0 ;;
     --input|--output)

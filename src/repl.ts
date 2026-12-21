@@ -488,6 +488,8 @@ function parseArgs(input: string): string[] {
   const args: string[] = [];
   let current = '';
   let inQuote: string | null = null;
+  // A closed quote pair can be a complete argument even when its value is empty.
+  let hasQuotedPart = false;
 
   for (let i = 0; i < input.length; i++) {
     const char = input[i];
@@ -495,22 +497,24 @@ function parseArgs(input: string): string[] {
     if (inQuote) {
       if (char === inQuote) {
         inQuote = null;
+        hasQuotedPart = true;
       } else {
         current += char;
       }
     } else if (char === '"' || char === "'") {
       inQuote = char;
     } else if (char === ' ' || char === '\t') {
-      if (current) {
+      if (current || hasQuotedPart) {
         args.push(current);
         current = '';
+        hasQuotedPart = false;
       }
     } else {
       current += char;
     }
   }
 
-  if (current) {
+  if (current || hasQuotedPart) {
     args.push(current);
   }
 

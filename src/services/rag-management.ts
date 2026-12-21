@@ -5,15 +5,64 @@ import { AsyncWaiter } from './async-waiter.js';
 import { readMonitor, type MonitorRequest } from './rag-monitor.js';
 import { uploadRagFiles } from './rag-upload.js';
 
+export const KNOWLEDGE_TYPES = ['document', 'table', 'image', 'multimedia'] as const;
+export type KnowledgeType = (typeof KNOWLEDGE_TYPES)[number];
+
+export const KNOWLEDGE_SCENES = {
+  document: ['basic_document_qa', 'visual_perception_qa', 'lite_document_qa'],
+  table: ['basic_table_qa'],
+  image: ['image_qa'],
+  multimedia: ['basic_multimedia_qa'],
+} as const;
+export type KnowledgeScene = (typeof KNOWLEDGE_SCENES)[KnowledgeType][number];
+export const ALL_KNOWLEDGE_SCENES = Object.values(KNOWLEDGE_SCENES).flat() as KnowledgeScene[];
+
+export const SINK_TYPES = ['DEFAULT', 'BUILT_IN'] as const;
+export type SinkType = (typeof SINK_TYPES)[number];
+
+export const CHUNK_MODES = ['h1', 'h2', 'h3', 'h4', 'h5', 'length', 'page', 'regex'] as const;
+export type ChunkMode = (typeof CHUNK_MODES)[number];
+
+export const DEFAULT_SCENE_BY_TYPE: Record<KnowledgeType, KnowledgeScene> = {
+  document: 'basic_document_qa',
+  table: 'basic_table_qa',
+  image: 'image_qa',
+  multimedia: 'basic_multimedia_qa',
+};
+
 type Page = { page: number; pageSize: number };
-type ImportRequest = { files: string[]; fileIds: string[]; wait: boolean } & (
-  | { command: 'create'; name: string; description?: string }
-  | { command: 'doc-add'; indexId: string }
+type ImportRequest = {
+  files: string[];
+  fileIds: string[];
+  categoryIds: string[];
+  wait: boolean;
+} & (
+  | {
+      command: 'create';
+      name: string;
+      description?: string;
+      knowledgeType: KnowledgeType;
+      knowledgeScene: KnowledgeScene;
+      sinkType: SinkType;
+      embeddingModel?: string;
+      multimodalEmbeddingModel?: string;
+      chunkSize?: number;
+    }
+  | {
+      command: 'doc-add';
+      indexId: string;
+      chunkMode?: ChunkMode;
+      chunkSize?: number;
+      overlapSize?: number;
+      separator?: string;
+      enableHeaders?: boolean;
+    }
 );
 export type ManagementRequest =
   | MonitorRequest
   | (Page & { command: 'list'; name?: string })
-  | (Page & { command: 'doc-list'; indexId: string })
+  | (Page & { command: 'doc-list' | 'doc-details'; indexId: string })
+  | (Page & { command: 'chunk-list'; indexId: string; docId?: string })
   | (Page & { command: 'service-list' })
   | ImportRequest
   | {
@@ -25,10 +74,22 @@ export type ManagementRequest =
     }
   | { command: 'delete'; indexId: string }
   | { command: 'doc-delete'; indexId: string; docId: string }
-  | { command: 'doc-status'; indexId: string; jobId: string; wait: boolean };
+  | { command: 'doc-status'; indexId: string; jobId: string; wait: boolean }
+  | { command: 'chunk-add'; indexId: string; dataId?: string; field: JsonObject }
+  | {
+      command: 'chunk-update';
+      indexId: string;
+      chunkId: string;
+      dataId: string;
+      content: string;
+      title?: string;
+      displayed: boolean;
+    }
+  | { command: 'chunk-delete'; indexId: string; chunkIds: string[] };
 
 const index = '/api/v1/indices/rag/index/';
 const jobStatus = '/api/v1/indices/rag/index_job/status';
+const fileDetails = '/api/v1/indices/rag/list/index/file/details';
 
 function rowsOf(data: JsonObject): JsonObject[] {
   if (!Array.isArray(data.rows) || !data.rows.every(isRagObject)) {
@@ -142,30 +203,55 @@ async function readJob(
 }
 
 async function submitImport(request: ImportRequest, api: RagApi): Promise<JsonObject> {
-  const uploaded = request.files.length ? await uploadRagFiles(request.files, api) : [];
-  const docIds = [...new Set([...request.fileIds, ...uploaded])];
+  const hasCategories = request.categoryIds.length > 0;
+  const hasFiles = request.files.length > 0 || request.fileIds.length > 0;
+  if (hasCategories === hasFiles) {
+    throw ragError('Specify either files/file IDs or category IDs, not both.');
+  }
+  const uploaded =
+    !hasCategories && request.files.length ? await uploadRagFiles(request.files, api) : [];
+  const docIds = hasCategories ? [] : [...new Set([...request.fileIds, ...uploaded])];
+  const categoryIds = hasCategories ? [...new Set(request.categoryIds)] : [];
   // Never omit sourceType. The add endpoint otherwise selects the entire data center.
-  if (!docIds.length) throw ragError('No files to import.');
-  const sourceType = 'DATA_CENTER_FILE';
+  const sourceType = hasCategories ? 'DATA_CENTER_CATEGORY' : 'DATA_CENTER_FILE';
+  if (!hasCategories && !docIds.length) throw ragError('No files to import.');
+  if (hasCategories && !categoryIds.length) throw ragError('No categories to import.');
+  const sourcePayload = hasCategories ? { sourceType, categoryIds } : { sourceType, docIds };
   let data: JsonObject;
   try {
-    data =
-      request.command === 'create'
-        ? await api(index + 'create_v2', {
-            name: request.name,
-            description: request.description ?? request.name,
-            structureType: 'unstructured',
-            knowledgeType: 'document',
-            knowledgeScene: 'basic_document_qa',
-            pipelineCommercialType: 'standard',
-            sinkType: 'DEFAULT',
-            embeddingModelName: 'text-embedding-v4',
-            chunkSize: 600,
-            sourceType,
-            docIds,
-            dataSources: [{ sourceType }],
-          })
-        : await api(index + 'job/create', { indexId: request.indexId, sourceType, docIds });
+    if (request.command === 'create') {
+      const knowledgeType = request.knowledgeType;
+      const structureType = knowledgeType === 'table' ? 'structured' : 'unstructured';
+      const embeddingModelName =
+        request.embeddingModel ?? (knowledgeType === 'document' ? 'text-embedding-v4' : undefined);
+      const chunkSize = request.chunkSize ?? (knowledgeType === 'document' ? 600 : undefined);
+      data = await api(index + 'create_v2', {
+        name: request.name,
+        description: request.description ?? request.name,
+        structureType,
+        knowledgeType,
+        knowledgeScene: request.knowledgeScene,
+        pipelineCommercialType: 'standard',
+        sinkType: request.sinkType,
+        ...(embeddingModelName !== undefined ? { embeddingModelName } : {}),
+        ...(request.multimodalEmbeddingModel !== undefined
+          ? { multimodalEmbeddingModelName: request.multimodalEmbeddingModel }
+          : {}),
+        ...(chunkSize !== undefined ? { chunkSize } : {}),
+        ...sourcePayload,
+        dataSources: [{ sourceType }],
+      });
+    } else {
+      data = await api(index + 'job/create', {
+        indexId: request.indexId,
+        ...sourcePayload,
+        ...(request.chunkMode !== undefined ? { chunkMode: request.chunkMode } : {}),
+        ...(request.chunkSize !== undefined ? { chunkSize: request.chunkSize } : {}),
+        ...(request.overlapSize !== undefined ? { overlapSize: request.overlapSize } : {}),
+        ...(request.separator !== undefined ? { separator: request.separator } : {}),
+        ...(request.enableHeaders ? { enableHeaders: true } : {}),
+      });
+    }
     if (
       (request.command === 'doc-add' &&
         data.pipelineId != null &&
@@ -195,7 +281,7 @@ async function submitImport(request: ImportRequest, api: RagApi): Promise<JsonOb
   const result = {
     index_id: indexId,
     job_id: jobId,
-    file_ids: docIds,
+    ...(hasCategories ? { category_ids: categoryIds } : { file_ids: docIds }),
     request_id: data.request_id,
   };
   if (!request.wait) return { ...result, ingestion_status: data.status };
@@ -236,6 +322,75 @@ export async function runRagManagement(
           : await api(index + 'files', { index_id: request.indexId, ...page }, 'GET');
       rowsOf(data);
       return data;
+    }
+    case 'doc-details': {
+      // This endpoint uses camelCase pagination fields rather than snake_case.
+      const data = await api(fileDetails, {
+        indexId: request.indexId,
+        pageNumber: request.page,
+        pageSize: request.pageSize,
+      });
+      rowsOf(data);
+      return data;
+    }
+    case 'chunk-list': {
+      const data = await api(index + 'chunklist', {
+        indexId: request.indexId,
+        pageNum: request.page,
+        pageSize: request.pageSize,
+        ...(request.docId !== undefined ? { docId: request.docId } : {}),
+      });
+      if (!Array.isArray(data.nodes) || !data.nodes.every(isRagObject)) {
+        throw ragError(withRequestId('Missing or invalid nodes in chunk list response.', data));
+      }
+      return data;
+    }
+    case 'chunk-add': {
+      const data = await api(index + 'chunk/create', {
+        pipelineId: request.indexId,
+        ...(request.dataId !== undefined ? { dataId: request.dataId } : {}),
+        field: request.field,
+      });
+      return {
+        index_id: request.indexId,
+        ...(request.dataId !== undefined ? { data_id: request.dataId } : {}),
+        success: true,
+        request_id: data.request_id,
+      };
+    }
+    case 'chunk-update': {
+      const data = await api(index + 'chunk/update', {
+        pipelineId: request.indexId,
+        chunkId: request.chunkId,
+        dataId: request.dataId,
+        content: request.content,
+        ...(request.title !== undefined ? { title: request.title } : {}),
+        isDisplayedChunkContent: request.displayed,
+      });
+      return {
+        index_id: request.indexId,
+        chunk_id: request.chunkId,
+        data_id: request.dataId,
+        displayed: request.displayed,
+        ...(request.title === '' && {
+          warning:
+            'Empty title submitted. The platform may retain the previous title. Verify with rag chunk list.',
+        }),
+        success: true,
+        request_id: data.request_id,
+      };
+    }
+    case 'chunk-delete': {
+      const data = await api(index + 'chunk/delete', {
+        pipelineId: request.indexId,
+        chunkIds: request.chunkIds,
+      });
+      return {
+        index_id: request.indexId,
+        chunk_ids: request.chunkIds,
+        success: true,
+        request_id: data.request_id,
+      };
     }
     case 'create':
     case 'doc-add':

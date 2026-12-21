@@ -5,7 +5,7 @@
  *   - a write failure is reported gracefully (exit 1, no stack trace)
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { IMAGE_MODELS } from '../../src/services/image-capabilities.js';
 import { runCommand } from '../helpers/run-command.js';
@@ -332,6 +332,66 @@ describe('completion generate — memory', () => {
 });
 
 describe('completion generate — RAG', () => {
+  for (const shell of ['bash', 'zsh'] as const) {
+    const unavailable =
+      process.platform === 'win32' || spawnSync(shell, ['--version']).status !== 0;
+    it.skipIf(unavailable)(
+      `scopes knowledge options before overlapping ${shell} defaults`,
+      async () => {
+        // Run the generated function: a correct option list can be masked by an earlier case.
+        const script = await generateScript(shell);
+        const bash = shell === 'bash';
+        const harness = bash
+          ? `suggest() {
+             COMP_WORDS=(qianwenai "$@" "")
+             COMP_CWORD=$((\${#COMP_WORDS[@]}-1))
+             _qianwenai
+             echo "\${COMPREPLY[*]}"
+           }`
+          : `compadd() { [[ "$1" != -- ]] || shift; answer="$*"; }
+           suggest() {
+             words=(qianwenai "$@" "")
+             CURRENT=\${#words[@]}
+             answer=""
+             _qianwenai
+             print -r -- "$answer"
+           }`;
+        const result = execFileSync(shell, bash ? ['--norc', '--noprofile'] : ['-f'], {
+          encoding: 'utf8',
+          env: { PATH: process.env.PATH },
+          input: `compdef() { :; }
+        ${script}
+        ${harness}
+        suggest rag create --name demo --type
+        suggest rag create --scene
+        suggest rag create --sink-type
+        suggest rag doc add --index-id kb --chunk-mode
+        suggest rag retrieve --rerank-model
+        suggest rag create --category-id
+        suggest rag chunk update --content
+        suggest agent session events --type
+        suggest subscription orders --type
+        suggest rag monitor --period
+        suggest usage summary --period
+        `,
+        });
+        expect(result.trim().split('\n')).toEqual([
+          'document table image multimedia',
+          'basic_document_qa visual_perception_qa lite_document_qa basic_table_qa image_qa basic_multimedia_qa',
+          'DEFAULT BUILT_IN',
+          'h1 h2 h3 h4 h5 length page regex',
+          'qwen3-rerank qwen3-rerank-hybrid',
+          '',
+          '',
+          '',
+          'purchase renew upgrade',
+          '1h 6h 24h 7d 30d',
+          'today yesterday week month last-month quarter year',
+        ]);
+      },
+    );
+  }
+
   it.skipIf(process.platform === 'win32')(
     'dispatches Bash completions to the right RAG command and repeats file options',
     async () => {
@@ -346,6 +406,13 @@ describe('completion generate — RAG', () => {
           _qianwenai
           echo "\${COMPREPLY[*]}"
         }
+        suggest create --type im
+        suggest doc det
+        suggest chunk l
+        suggest chunk add --request @package.j
+        suggest chunk update --no
+        suggest chunk delete --chunk-id first --ch
+        suggest doc add --enable-headers --ch
         suggest doc st
         suggest doc status --j
         suggest service l
@@ -361,6 +428,13 @@ describe('completion generate — RAG', () => {
         `,
       });
       expect(result.trim().split('\n')).toEqual([
+        'image',
+        'details',
+        'list',
+        '@package.json',
+        '--no-displayed',
+        '--chunk-id',
+        '--chunk-mode --chunk-size',
         'status',
         '--job-id',
         'list',
@@ -379,7 +453,7 @@ describe('completion generate — RAG', () => {
 
   it('offers RAG monitoring periods in Zsh and Fish', async () => {
     const zsh = await generateScript('zsh');
-    expect(zsh).toMatch(/== rag && .* == monitor \]\]; then\s+compadd 1h 6h 24h 7d 30d/);
+    expect(zsh).toMatch(/== rag .* == monitor .*compadd -- 1h 6h 24h 7d 30d/);
     const fish = await generateScript('fish');
     expect(fish).toContain("_seen_path rag monitor' -l period -x -a '1h 6h 24h 7d 30d'");
     expect(fish).toContain("_seen_path rag storage' -l index-id");
@@ -399,7 +473,20 @@ describe('completion generate — RAG', () => {
     for (const command of ['rag create', 'rag doc add']) {
       expect(script).toContain(`_seen_path ${command}' -l file -r`);
       expect(script).toContain(`_seen_path ${command}' -l file-id -x`);
+      expect(script).toContain(`_seen_path ${command}' -l category-id -x`);
     }
+    expect(script).toContain(
+      "_seen_path rag create' -l type -x -a 'document table image multimedia'",
+    );
+    expect(script).toContain("_seen_path rag create' -l scene -x -a 'basic_document_qa ");
+    expect(script).toContain("_seen_path rag create' -l sink-type -x -a 'DEFAULT BUILT_IN'");
+    expect(script).toContain(
+      "_seen_path rag doc add' -l chunk-mode -x -a 'h1 h2 h3 h4 h5 length page regex'",
+    );
+    expect(script).toContain(
+      "_seen_path rag chunk add' -l request -x -a '(__qianwenai_agent_body)'",
+    );
+    expect(script).toContain("_seen_path rag chunk update' -l no-displayed\n");
     expect(script).toContain("_seen_path rag doc delete' -l yes");
     expect(script).toContain("_seen_path rag service list' -l page-size");
   });

@@ -20,7 +20,8 @@ import {
   memorySwitches,
   memoryTypes,
   ragFileFlags,
-  ragMonitorPeriods,
+  ragSwitches,
+  ragValues,
 } from './extended-commands.js';
 import chalk from 'chalk';
 import { site } from '../site.js';
@@ -415,8 +416,7 @@ export const FLAG_VALUES: Record<string, string[]> = {
 export const COMMAND_FLAG_VALUES: Record<string, Record<string, string[]>> = {
   ...managedValues,
   init: { '--agent': [...INIT_AGENTS] },
-  'rag monitor': { '--period': ragMonitorPeriods },
-  'rag retrieve': { '--rerank-model': ['qwen3-rerank', 'qwen3-rerank-hybrid'] },
+  ...ragValues,
   'memory search': { '--plan': memoryPlans, '--memory-type': memoryTypes },
   'memory schema create': { '--plan': memoryPlans },
   'memory schema update': { '--plan': memoryPlans },
@@ -568,6 +568,12 @@ function completeLine(line: string, includePaths: boolean): [string[], string] {
   if (acceptsFiles && previous === '--file-id') return [[], partial];
   const values = getFlagValues(key, previous);
   if (values) return [fuzzyFilter(values, partial), partial];
+  if (first === 'rag' && flags.includes(previous) && !ragSwitches.has(previous)) {
+    if (previous === '--request' && includePaths && partial.startsWith('@')) {
+      return [filePaths(partial.slice(1)).map((path) => '@' + path), partial];
+    }
+    return [[], partial];
+  }
   if (first === 'memory' && flags.includes(previous) && !memorySwitches.has(previous)) {
     if (
       includePaths &&
@@ -595,7 +601,29 @@ function completeLine(line: string, includePaths: boolean): [string[], string] {
     }
   }
   if (first === 'rag' && acceptsFiles) {
-    for (const flag of ragFileFlags) used.delete(flag);
+    if (used.has('--category-id')) {
+      used.delete('--category-id');
+      for (const flag of ragFileFlags) used.add(flag);
+    } else if (ragFileFlags.some((flag) => used.has(flag))) {
+      used.add('--category-id');
+      for (const flag of ragFileFlags) used.delete(flag);
+    }
+  }
+  if (key === 'rag chunk add') {
+    const fields = ['--content', '--title', '--image-url'];
+    if (used.has('--request')) {
+      for (const field of fields) used.add(field);
+    } else if (fields.some((field) => used.has(field))) {
+      used.add('--request');
+      used.delete('--image-url');
+    }
+  }
+  if (key === 'rag chunk update') {
+    if (used.has('--displayed')) used.add('--no-displayed');
+    if (used.has('--no-displayed')) used.add('--displayed');
+  }
+  if (key === 'rag chunk delete') {
+    used.delete('--chunk-id');
   }
   if (key === 'rag monitor') {
     if (used.has('--period')) {

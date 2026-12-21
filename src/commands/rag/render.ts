@@ -121,6 +121,69 @@ function renderManagement(command: string, data: JsonObject): void {
       );
     return;
   }
+  if (command === 'doc-details') {
+    if (!rows.length) console.log('No documents found.');
+    else
+      table(
+        ['DOC ID', 'NAME', 'STATUS', 'MODE', 'CHUNK SIZE', 'OVERLAP'],
+        rows.map((r) => [
+          r.doc_id,
+          r.doc_name,
+          r.status ?? r.code,
+          r.chunkMode,
+          r.chunkSize,
+          r.overlapSize,
+        ]),
+      );
+    return;
+  }
+  if (command === 'chunk-list') {
+    const nodes = data.nodes;
+    if (!Array.isArray(nodes) || !nodes.every(isRagObject) || !nodes.length) {
+      console.log('No chunks found.');
+      return;
+    }
+    nodes.forEach((row, i) => {
+      const fields = isRagObject(row.metadata) ? row.metadata : {};
+      const heading = [
+        '[' + (i + 1) + ']',
+        fields._id,
+        fields.doc_name ?? fields.doc_id,
+        fields.title,
+        fields._chunk_status_message ??
+          (fields._chunk_status != null ? 'status ' + fields._chunk_status : null),
+        fields.is_displayed_chunk_content === false ? 'hidden' : null,
+      ];
+      console.log(text(heading.filter(Boolean).join(' · ')) + '\n' + text(passageText(row) ?? row));
+    });
+    return;
+  }
+  if (command === 'chunk-add') {
+    const suffix = typeof data.data_id === 'string' ? ' (data_id ' + data.data_id + ')' : '';
+    console.log(text('Added chunk to ' + data.index_id + suffix));
+    return;
+  }
+  if (command === 'chunk-update') {
+    console.log(text('Updated chunk ' + data.chunk_id + ' in ' + data.index_id));
+    if (data.warning) console.log(text(data.warning));
+    return;
+  }
+  if (command === 'chunk-delete') {
+    const ids = Array.isArray(data.chunk_ids) ? data.chunk_ids : [];
+    console.log(
+      text(
+        'Deleted ' +
+          ids.length +
+          ' chunk' +
+          (ids.length === 1 ? '' : 's') +
+          ' from ' +
+          data.index_id +
+          ': ' +
+          ids.join(', '),
+      ),
+    );
+    return;
+  }
   if (command === 'update' || command === 'delete') {
     console.log(
       text((command === 'update' ? 'Updated' : 'Deleted') + ' knowledge base ' + data.index_id),
@@ -141,6 +204,8 @@ function renderManagement(command: string, data: JsonObject): void {
   }
   table(['INDEX ID', 'JOB ID', 'STATUS'], [[data.index_id, data.job_id, data.ingestion_status]]);
   if (Array.isArray(data.file_ids)) console.log(text('File IDs: ' + data.file_ids.join(', ')));
+  if (Array.isArray(data.category_ids))
+    console.log(text('Category IDs: ' + data.category_ids.join(', ')));
   if (rows.length)
     table(
       ['DOC ID', 'STATUS', 'MESSAGE'],

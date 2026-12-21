@@ -40,6 +40,33 @@ afterEach(() => {
 });
 
 describe('rag commands', () => {
+  const hidden = { text: '隐藏条款', metadata: { is_displayed_chunk_content: false } };
+  it('excludes hidden passages from the rerank request and the final results', async () => {
+    reply({ data: { nodes: [hidden, ...nodes] } });
+    reply({ output: { results: reranked } });
+    const result = await run('retrieve', ...index);
+    expect(result.exitCode).toBe(0);
+    expect(request(1).body.input.documents).toEqual(['七天', '七天']);
+    expect(JSON.parse(result.stdout).nodes).toHaveLength(2);
+    expect(result.stdout).not.toContain(hidden.text);
+  });
+
+  it.each([[], ['--no-rerank'], ['--dense-top-k', '10']])(
+    'does not expose hidden-only matches or send an empty rerank request',
+    async (...flags) => {
+      reply({ data: { nodes: [hidden], total: 1 } });
+      const result = await run('retrieve', ...index, ...flags);
+      expect(JSON.parse(result.stdout)).toMatchObject({ nodes: [], total: 1 });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([1, 10])('applies --limit %i after removing hidden service results', async (limit) => {
+    reply({ data: { nodes: [hidden, ...nodes], total: 3 } });
+    const result = await run('search', ...service, '--limit', String(limit));
+    expect(JSON.parse(result.stdout).data).toEqual({ nodes: nodes.slice(0, limit), total: 3 });
+  });
+
   it('lists by name with a single authenticated GET, no body or login', async () => {
     vi.stubEnv('QIANWEN_API_KEY', 'test-cli-key');
     vi.stubEnv('QIANWEN_ENDPOINT', 'https://example.invalid');

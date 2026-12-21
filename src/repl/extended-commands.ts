@@ -1,5 +1,11 @@
 import { managedFlags, managedSwitches, managedValues } from '../managed-agent.js';
 import { INIT_AGENTS } from '../services/init-target.js';
+import {
+  ALL_KNOWLEDGE_SCENES,
+  CHUNK_MODES,
+  KNOWLEDGE_TYPES,
+  SINK_TYPES,
+} from '../services/rag-management.js';
 
 /** New command paths shared by readline, Bash, Zsh and Fish. Only static tokens
  * belong here. Plugin metadata must never be interpolated into shell code. */
@@ -22,11 +28,13 @@ export const extraCommands: Record<string, string[]> = {
     'monitor',
     'storage',
     'doc',
+    'chunk',
     'service',
     'retrieve',
     'search',
   ],
-  'rag doc': ['list', 'add', 'delete', 'status'],
+  'rag doc': ['list', 'details', 'add', 'delete', 'status'],
+  'rag chunk': ['list', 'add', 'update', 'delete'],
   'rag service': ['list'],
   memory: ['add', 'event', 'list', 'search', 'update', 'delete', 'profile', 'schema'],
   'memory profile': ['get'],
@@ -54,7 +62,26 @@ export const managedPathFlags = new Set(['--file', '--output']);
 const pagination = ['--page', '--page-size', '--all', '--format'];
 const apiFlags = ['--api-key', '--format'];
 export const ragFileFlags = ['--file', '--file-id'];
-export const ragMonitorPeriods = ['1h', '6h', '24h', '7d', '30d'];
+export const ragValues: Record<string, Record<string, string[]>> = {
+  'rag create': {
+    '--type': [...KNOWLEDGE_TYPES],
+    '--scene': [...ALL_KNOWLEDGE_SCENES],
+    '--sink-type': [...SINK_TYPES],
+  },
+  'rag doc add': { '--chunk-mode': [...CHUNK_MODES] },
+  'rag monitor': { '--period': ['1h', '6h', '24h', '7d', '30d'] },
+  'rag retrieve': { '--rerank-model': ['qwen3-rerank', 'qwen3-rerank-hybrid'] },
+};
+export const ragSwitches = new Set([
+  '--wait',
+  '--yes',
+  '--details',
+  '--enable-headers',
+  '--displayed',
+  '--no-displayed',
+  '--rerank',
+  '--no-rerank',
+]);
 export const memoryPlans = ['Pro', 'Lite'];
 export const memoryTypes = ['observation', 'skill'];
 export const memorySkillFlags = ['--skill-name', '--skill-description', '--skill-tag'];
@@ -72,15 +99,61 @@ export const extraFlags: Record<string, string[]> = {
   ...managedFlags,
   init: ['--check', '--upgrade', '--skip-auth', '--agent', '--dir', '--format'],
   'rag list': ['--page', '--page-size', '--index-name', ...apiFlags],
-  'rag create': ['--name', '--description', ...ragFileFlags, '--wait', ...apiFlags],
+  'rag create': [
+    '--name',
+    '--description',
+    '--type',
+    '--scene',
+    '--sink-type',
+    '--embedding-model',
+    '--multimodal-embedding-model',
+    '--chunk-size',
+    ...ragFileFlags,
+    '--category-id',
+    '--wait',
+    ...apiFlags,
+  ],
   'rag update': ['--index-id', '--name', '--description', '--rerank-min-score', ...apiFlags],
   'rag delete': ['--index-id', '--yes', ...apiFlags],
   'rag monitor': ['--index-id', '--period', '--from', '--to', '--details', ...apiFlags],
   'rag storage': ['--index-id', ...apiFlags],
   'rag doc list': ['--index-id', '--page', '--page-size', ...apiFlags],
-  'rag doc add': ['--index-id', ...ragFileFlags, '--wait', ...apiFlags],
+  'rag doc details': ['--index-id', '--page', '--page-size', ...apiFlags],
+  'rag doc add': [
+    '--index-id',
+    ...ragFileFlags,
+    '--category-id',
+    '--chunk-mode',
+    '--chunk-size',
+    '--overlap-size',
+    '--separator',
+    '--enable-headers',
+    '--wait',
+    ...apiFlags,
+  ],
   'rag doc delete': ['--index-id', '--doc-id', '--yes', ...apiFlags],
   'rag doc status': ['--index-id', '--job-id', '--wait', ...apiFlags],
+  'rag chunk list': ['--index-id', '--doc-id', '--page', '--page-size', ...apiFlags],
+  'rag chunk add': [
+    '--index-id',
+    '--data-id',
+    '--content',
+    '--title',
+    '--image-url',
+    '--request',
+    ...apiFlags,
+  ],
+  'rag chunk update': [
+    '--index-id',
+    '--chunk-id',
+    '--data-id',
+    '--content',
+    '--title',
+    '--displayed',
+    '--no-displayed',
+    ...apiFlags,
+  ],
+  'rag chunk delete': ['--index-id', '--chunk-id', '--yes', ...apiFlags],
   'rag service list': ['--page', '--page-size', ...apiFlags],
   'rag retrieve': [
     '--index-id',
@@ -197,9 +270,9 @@ function pathChecks(shell: 'bash' | 'zsh', parts: string[]): string {
     .join(' && ');
 }
 
-// Resolve agent options before generic --output, --status and --type handlers.
+// Resolve command-specific options before generic --output, --status and --type handlers.
 // No values, especially credentials or user-defined names, come from a live request.
-export function managedValueCompletions(shell: 'bash' | 'zsh'): string {
+export function scopedValueCompletions(shell: 'bash' | 'zsh'): string {
   const options = new Set(Object.values(managedFlags).flat());
   const scalar = [...options].filter(
     (name) =>
@@ -208,16 +281,19 @@ export function managedValueCompletions(shell: 'bash' | 'zsh'): string {
       name !== '--format' &&
       name !== '--body',
   );
-  const choices = Object.entries(managedValues).flatMap(([path, values]) =>
-    Object.entries(values).map(([flag, choices]) => {
-      const words = choices.join(' ');
-      const offer =
-        shell === 'bash'
-          ? `COMPREPLY=( $(compgen -W "${words}" -- "$cur") )`
-          : `compadd -- ${words}`;
-      return `    if [ "$prev" = ${flag} ] && ${pathChecks(shell, path.split(' '))}; then ${offer}; return 0; fi`;
-    }),
-  );
+  const choices = (commands: typeof managedValues) =>
+    Object.entries(commands)
+      .flatMap(([path, values]) =>
+        Object.entries(values).map(([flag, choices]) => {
+          const words = choices.join(' ');
+          const offer =
+            shell === 'bash'
+              ? `COMPREPLY=( $(compgen -W "${words}" -- "$cur") )`
+              : `compadd -- ${words}`;
+          return `    if [ "$prev" = ${flag} ] && ${pathChecks(shell, path.split(' '))}; then ${offer}; return 0; fi`;
+        }),
+      )
+      .join('\n');
   const body =
     shell === 'bash'
       ? `if [[ "$cur" == @* ]]; then
@@ -227,12 +303,18 @@ export function managedValueCompletions(shell: 'bash' | 'zsh'): string {
         fi`
       : "compset -P '@' && _files";
   return `  if ${pathChecks(shell, ['agent'])}; then
-${choices.join('\n')}
+${choices(managedValues)}
     case "$prev" in
       ${[...managedPathFlags].join('|')}) ${shell === 'bash' ? bashFileCompletion : '_files'}; return ;;
       --body) ${body}; return 0 ;;
       ${scalar.join('|')}) return 0 ;;
     esac
+  elif ${pathChecks(shell, ['rag'])}; then
+${choices(ragValues)}
+    if [ "$prev" = --request ] && ${pathChecks(shell, ['rag', 'chunk', 'add'])}; then
+      ${body}
+      return 0
+    fi
   fi`;
 }
 
@@ -274,11 +356,15 @@ export function extraCompletions(shell: 'bash' | 'zsh' | 'fish', cli: string): s
               if (name === '--format') return `${option} -a 'table json text'`;
               return option;
             }
-            if (key === 'rag monitor' && name === '--period') {
-              return `${prefix} -l period -x -a '${ragMonitorPeriods.join(' ')}'`;
+            if (parts[0] === 'rag' && !ragSwitches.has(name)) {
+              const option = `${prefix} -l ${name.slice(2)}`;
+              if (name === '--file') return `${option} -r`;
+              if (name === '--request') return `${option} -x -a '(__${cli}_agent_body)'`;
+              const values =
+                name === '--format' ? ['table', 'json', 'text'] : ragValues[key]?.[name];
+              return values ? `${option} -x -a '${values.join(' ')}'` : `${option} -x`;
             }
-            const value = name === '--file' ? ' -r' : name === '--file-id' ? ' -x' : '';
-            return `${prefix} -l ${name.slice(2)}${value}`;
+            return `${prefix} -l ${name.slice(2)}`;
           }),
         ].join('\n');
       }
@@ -291,8 +377,13 @@ export function extraCompletions(shell: 'bash' | 'zsh' | 'fish', cli: string): s
             : `compadd -- ${agents}`;
         const directories = shell === 'bash' ? bashPathCompletion('-d') : '_files -/';
         valueCases = `case "$prev" in --agent) ${offer}; return ;; --dir) ${directories}; return ;; esac; `;
-      } else if (parts[0] === 'rag' && flags.includes('--file')) {
-        valueCases = `case "$prev" in --file) ${shell === 'bash' ? bashFileCompletion : '_files'}; return ;; --file-id) return 0 ;; esac; `;
+      } else if (parts[0] === 'rag' && flags.length) {
+        // A missing scalar value must not prompt the user to enter another flag.
+        const scalar = flags.filter((name) => name !== '--file' && !ragSwitches.has(name));
+        const files = flags.includes('--file')
+          ? `--file) ${shell === 'bash' ? bashFileCompletion : '_files'}; return ;; `
+          : '';
+        valueCases = `case "$prev" in ${files}${scalar.join('|')}) return 0 ;; esac; `;
       }
       const words = [...children, ...flags, '--help'].join(' ');
       const checks = pathChecks(shell, parts);

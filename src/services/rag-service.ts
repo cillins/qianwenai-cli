@@ -25,11 +25,15 @@ export type RagRequest =
   | RetrieveRequest
   | { command: 'search'; agentId: string; query: string; limit?: number };
 
-function passages(data: JsonObject): JsonObject[] {
+function visiblePassages(data: JsonObject): JsonObject[] {
   if (!Array.isArray(data.nodes) || !data.nodes.every(isRagObject)) {
     throw ragError('Missing or invalid nodes in knowledge retrieval response.');
   }
-  return data.nodes;
+  // The retrieval API can return a hidden chunk even after acknowledging
+  // the update. Exclude it before sending text to a reranker or applying a limit.
+  return data.nodes.filter(
+    (node) => !isRagObject(node.metadata) || node.metadata.is_displayed_chunk_content !== false,
+  );
 }
 
 export function passageText(node: JsonObject): string | undefined {
@@ -122,9 +126,9 @@ export async function runRag(request: RagRequest, apiKey?: string): Promise<unkn
           body: { index_id: request.indexId, query: request.query, ...(native ?? { top_k: 100 }) },
         });
         const data = unpack(result);
-        const nodes = passages(data);
+        const nodes = visiblePassages(data);
         // Native retrieval already applies the requested ranker on the server.
-        if (native || !request.rerankModel || !nodes.length) return data;
+        if (native || !request.rerankModel || !nodes.length) return { ...data, nodes };
         return await rerank(transport, request.query, data, nodes);
       }
 
@@ -133,8 +137,7 @@ export async function runRag(request: RagRequest, apiKey?: string): Promise<unkn
         body: { agent_id: request.agentId, query: request.query },
       });
       if (!isRagObject(result.data)) throw ragError('Missing data in knowledge search response.');
-      const nodes = passages(result.data);
-      if (request.limit === undefined || request.limit >= nodes.length) return result;
+      const nodes = visiblePassages(result.data);
       // Limit only the output. Keep the published service's ordering and reported total.
       return { ...result, data: { ...result.data, nodes: nodes.slice(0, request.limit) } };
     },

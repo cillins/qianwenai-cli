@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { runRagManagement } from '../../src/services/rag-management.js';
 import { runCommand } from '../integration/helpers.js';
 
 const gateway = 'https://maas.qianwenaiapi.com/api/v1/';
@@ -406,5 +407,722 @@ describe('job status and discovery', () => {
     reply({ rows: [service] });
     const text = await runCommand(['rag', 'service', 'list', '--format', 'text']);
     expect(text.stdout).toMatch(/a.*售后.*kb-1/);
+  });
+});
+
+describe('multimodal index creation and category/chunking imports', () => {
+  it('maps table knowledge type to structured with basic_table_qa and omits document defaults', async () => {
+    reply(task);
+    const result = await run('create', '--name', '数据表', '--type', 'table', '--file-id', 'f1');
+    expect(result.exitCode).toBe(0);
+    expect(request().body).toEqual({
+      name: '数据表',
+      description: '数据表',
+      structureType: 'structured',
+      knowledgeType: 'table',
+      knowledgeScene: 'basic_table_qa',
+      pipelineCommercialType: 'standard',
+      sinkType: 'DEFAULT',
+      sourceType: 'DATA_CENTER_FILE',
+      docIds: ['f1'],
+      dataSources: [{ sourceType: 'DATA_CENTER_FILE' }],
+    });
+  });
+
+  it('creates image_qa and visual_perception_qa indexes with required multimodal embedding model', async () => {
+    reply(task);
+    const img = await run(
+      'create',
+      '--name',
+      '图片库',
+      '--type',
+      'image',
+      '--multimodal-embedding-model',
+      'qwen3-vl-embedding',
+      '--category-id',
+      'c-1',
+      '--category-id',
+      'c-2',
+      '--category-id',
+      'c-1',
+    );
+    expect(img.exitCode).toBe(0);
+    expect(JSON.parse(img.stdout)).toEqual({
+      index_id: 'kb-1',
+      job_id: 'job-1',
+      category_ids: ['c-1', 'c-2'],
+      ingestion_status: 'PENDING',
+      request_id: 'req',
+    });
+    expect(request().body).toEqual({
+      name: '图片库',
+      description: '图片库',
+      structureType: 'unstructured',
+      knowledgeType: 'image',
+      knowledgeScene: 'image_qa',
+      pipelineCommercialType: 'standard',
+      sinkType: 'DEFAULT',
+      multimodalEmbeddingModelName: 'qwen3-vl-embedding',
+      sourceType: 'DATA_CENTER_CATEGORY',
+      categoryIds: ['c-1', 'c-2'],
+      dataSources: [{ sourceType: 'DATA_CENTER_CATEGORY' }],
+    });
+    expect(request().body).not.toHaveProperty('docIds');
+
+    reply(task);
+    const visual = await run(
+      'create',
+      '--name',
+      '视觉库',
+      '--scene',
+      'visual_perception_qa',
+      '--embedding-model',
+      'text-embedding-v4',
+      '--multimodal-embedding-model',
+      'qwen3-vl-embedding',
+      '--chunk-size',
+      '800',
+      '--file-id',
+      'f-1',
+    );
+    expect(visual.exitCode).toBe(0);
+    expect(request(1).body).toMatchObject({
+      structureType: 'unstructured',
+      knowledgeType: 'document',
+      knowledgeScene: 'visual_perception_qa',
+      embeddingModelName: 'text-embedding-v4',
+      multimodalEmbeddingModelName: 'qwen3-vl-embedding',
+      chunkSize: 800,
+    });
+  });
+
+  it('auto-selects BUILT_IN sinkType for lite_document_qa and maps multimedia defaults', async () => {
+    reply(task);
+    const lite = await run(
+      'create',
+      '--name',
+      '极速库',
+      '--scene',
+      'lite_document_qa',
+      '--file-id',
+      'f1',
+    );
+    expect(lite.exitCode).toBe(0);
+    expect(request().body).toMatchObject({
+      knowledgeType: 'document',
+      knowledgeScene: 'lite_document_qa',
+      structureType: 'unstructured',
+      sinkType: 'BUILT_IN',
+    });
+
+    reply(task);
+    const media = await run(
+      'create',
+      '--name',
+      '音视频',
+      '--type',
+      'multimedia',
+      '--file-id',
+      'f2',
+    );
+    expect(media.exitCode).toBe(0);
+    expect(request(1).body).toEqual({
+      name: '音视频',
+      description: '音视频',
+      structureType: 'unstructured',
+      knowledgeType: 'multimedia',
+      knowledgeScene: 'basic_multimedia_qa',
+      pipelineCommercialType: 'standard',
+      sinkType: 'DEFAULT',
+      sourceType: 'DATA_CENTER_FILE',
+      docIds: ['f2'],
+      dataSources: [{ sourceType: 'DATA_CENTER_FILE' }],
+    });
+  });
+
+  it('submits doc add with category sourceType and chunking options without omitting sourceType', async () => {
+    reply(task);
+    const cat = await run(
+      'doc',
+      'add',
+      ...index,
+      '--category-id',
+      'cate-1',
+      '--category-id',
+      'cate-2',
+      '--category-id',
+      'cate-1',
+      '--chunk-mode',
+      'length',
+      '--chunk-size',
+      '500',
+      '--overlap-size',
+      '0',
+      '--enable-headers',
+    );
+    expect(cat.exitCode).toBe(0);
+    expect(JSON.parse(cat.stdout)).toEqual({
+      index_id: 'kb-1',
+      job_id: 'job-1',
+      category_ids: ['cate-1', 'cate-2'],
+      ingestion_status: 'PENDING',
+      request_id: 'req',
+    });
+    expect(request().url).toBe(base + 'job/create');
+    expect(request().body).toEqual({
+      indexId: 'kb-1',
+      sourceType: 'DATA_CENTER_CATEGORY',
+      categoryIds: ['cate-1', 'cate-2'],
+      chunkMode: 'length',
+      chunkSize: 500,
+      overlapSize: 0,
+      enableHeaders: true,
+    });
+    expect(request().body).not.toHaveProperty('docIds');
+
+    reply(task);
+    const regex = await run(
+      'doc',
+      'add',
+      ...index,
+      '--file-id',
+      'f-1',
+      '--chunk-mode',
+      'regex',
+      '--separator',
+      ' ',
+    );
+    expect(regex.exitCode).toBe(0);
+    expect(request(1).body).toEqual({
+      indexId: 'kb-1',
+      sourceType: 'DATA_CENTER_FILE',
+      docIds: ['f-1'],
+      chunkMode: 'regex',
+      separator: ' ',
+    });
+
+    reply(task);
+    const heading = await run('doc', 'add', ...index, '--file-id', 'f-2', '--chunk-mode', 'h2');
+    expect(heading.exitCode).toBe(0);
+    expect(request(2).body).toEqual({
+      indexId: 'kb-1',
+      sourceType: 'DATA_CENTER_FILE',
+      docIds: ['f-2'],
+      chunkMode: 'h2',
+    });
+
+    reply(task);
+    const text = await runCommand([
+      'rag',
+      'doc',
+      'add',
+      ...index,
+      '--category-id',
+      'cate-1',
+      '--format',
+      'text',
+    ]);
+    expect(text.stdout).toContain('Category IDs: cate-1');
+  });
+
+  it('refuses to call job/create or create_v2 without an explicit unambiguous sourceType', async () => {
+    const api = vi.fn();
+    await expect(
+      runRagManagement(
+        {
+          command: 'doc-add',
+          indexId: 'kb-1',
+          files: [],
+          fileIds: [],
+          categoryIds: [],
+          wait: false,
+        },
+        api,
+      ),
+    ).rejects.toThrow(/files\/file IDs or category IDs/);
+    await expect(
+      runRagManagement(
+        {
+          command: 'doc-add',
+          indexId: 'kb-1',
+          files: [],
+          fileIds: ['f1'],
+          categoryIds: ['c1'],
+          wait: false,
+        },
+        api,
+      ),
+    ).rejects.toThrow(/files\/file IDs or category IDs/);
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['create', '--name', 'kb', '--type', 'unknown', '--file-id', 'f1'],
+    ['create', '--name', 'kb', '--scene', 'visual_document_qa', '--file-id', 'f1'],
+    ['create', '--name', 'kb', '--type', 'table', '--scene', 'image_qa', '--file-id', 'f1'],
+    [
+      'create',
+      '--name',
+      'kb',
+      '--scene',
+      'lite_document_qa',
+      '--sink-type',
+      'DEFAULT',
+      '--file-id',
+      'f1',
+    ],
+    ['create', '--name', 'kb', '--sink-type', 'OTHER', '--file-id', 'f1'],
+    ['create', '--name', 'kb', '--type', 'image', '--file-id', 'f1'],
+    ['create', '--name', 'kb', '--scene', 'visual_perception_qa', '--file-id', 'f1'],
+    ['create', '--name', 'kb', '--embedding-model', ' ', '--file-id', 'f1'],
+    ['create', '--name', 'kb', '--multimodal-embedding-model', ' ', '--file-id', 'f1'],
+    ['create', '--name', 'kb', '--chunk-size', '0', '--file-id', 'f1'],
+    ['create', '--name', 'kb', '--chunk-size', '6001', '--file-id', 'f1'],
+    ['create', '--name', 'kb', '--file-id', 'f1', '--category-id', 'c1'],
+    ['create', '--name', 'kb', '--category-id', ' '],
+    ['doc', 'add', ...index, '--file-id', 'f1', '--category-id', 'c1'],
+    ['doc', 'add', ...index, '--category-id', ' '],
+    ['doc', 'add', ...index, '--file-id', 'f1', '--chunk-mode', 'auto'],
+    ['doc', 'add', ...index, '--file-id', 'f1', '--chunk-mode', 'length'],
+    ['doc', 'add', ...index, '--file-id', 'f1', '--chunk-mode', 'length', '--chunk-size', '6001'],
+    [
+      'doc',
+      'add',
+      ...index,
+      '--file-id',
+      'f1',
+      '--chunk-mode',
+      'length',
+      '--chunk-size',
+      '500',
+      '--overlap-size',
+      '1025',
+    ],
+    [
+      'doc',
+      'add',
+      ...index,
+      '--file-id',
+      'f1',
+      '--chunk-mode',
+      'length',
+      '--chunk-size',
+      '500',
+      '--overlap-size',
+      '-1',
+    ],
+    ['doc', 'add', ...index, '--file-id', 'f1', '--chunk-mode', 'h2', '--overlap-size', '100'],
+    ['doc', 'add', ...index, '--file-id', 'f1', '--chunk-mode', 'regex'],
+    ['doc', 'add', ...index, '--file-id', 'f1', '--chunk-mode', 'regex', '--separator', ''],
+    ['doc', 'add', ...index, '--file-id', 'f1', '--chunk-mode', 'h2', '--separator', '---'],
+    ['doc', 'add', ...index, '--file-id', 'f1', '--chunk-mode', 'page', '--chunk-size', '500'],
+    [
+      'doc',
+      'add',
+      ...index,
+      '--file-id',
+      'f1',
+      '--chunk-mode',
+      'regex',
+      '--separator',
+      '---',
+      '--chunk-size',
+      '500',
+    ],
+  ])('rejects invalid create/doc-add options before network calls (%s %s)', async (...args) => {
+    const result = await run(...args);
+    expect(result.exitCode).toBe(4);
+    expect(JSON.parse(result.stderr).error.code).toBe('INVALID_ARGUMENT');
+    expect(result.stdout).toBe('');
+    expect(http).not.toHaveBeenCalled();
+  });
+});
+
+describe('document details and chunk management', () => {
+  const detailRow = {
+    doc_id: 'doc-1',
+    doc_name: 'manual.md',
+    status: 'FINISH',
+    chunkMode: 'h2',
+    chunkSize: 1200,
+    overlapSize: 0,
+  };
+  const chunkNode = {
+    text: '完整切片正文内容',
+    score: 0,
+    metadata: {
+      _id: 'chunk-1',
+      doc_id: 'doc-1',
+      doc_name: 'manual.md',
+      title: '概述',
+      _chunk_status: 0,
+      _chunk_status_message: '成功',
+      is_displayed_chunk_content: false,
+    },
+  };
+
+  it('queries doc details using camelCase pagination and renders chunking fields', async () => {
+    reply({ page_number: 2, page_size: 10, total_count: 11, rows: [detailRow] });
+    const result = await run('doc', 'details', ...index, '--page', '2', '--page-size', '10');
+    expect(result.exitCode).toBe(0);
+    expect(request()).toMatchObject({
+      method: 'POST',
+      url: gateway + 'indices/rag/list/index/file/details',
+      body: { indexId: 'kb-1', pageNumber: 2, pageSize: 10 },
+    });
+    expect(JSON.parse(result.stdout)).toMatchObject({ rows: [detailRow], request_id: 'req' });
+
+    reply({ rows: [detailRow] });
+    const text = await runCommand(['rag', 'doc', 'details', ...index, '--format', 'text']);
+    expect(text.stdout).toMatch(/doc-1.*manual\.md.*FINISH.*h2.*1200.*0/);
+  });
+
+  it('rejects doc details page-size above 10 and surfaces HTTP 200 business errors', async () => {
+    const tooLarge = await run('doc', 'details', ...index, '--page-size', '11');
+    expect(tooLarge.exitCode).toBe(4);
+    expect(http).not.toHaveBeenCalled();
+
+    http.mockResolvedValueOnce(
+      Response.json({
+        code: 'Index.InvalidParameter',
+        status_code: 400,
+        message: 'bad index',
+        request_id: 'det-err',
+      }),
+    );
+    const failed = await run('doc', 'details', ...index);
+    expect(failed.exitCode).toBe(1);
+    expect(JSON.parse(failed.stderr).error).toMatchObject({
+      code: 'Index.InvalidParameter',
+      message: expect.stringContaining('det-err'),
+    });
+  });
+
+  it('lists chunks with pageNum/pageSize defaults and optional docId filter', async () => {
+    reply({ total: 1, nodes: [chunkNode] });
+    const result = await run('chunk', 'list', ...index, '--doc-id', 'doc-1');
+    expect(result.exitCode).toBe(0);
+    expect(request()).toMatchObject({
+      method: 'POST',
+      url: base + 'chunklist',
+      body: { indexId: 'kb-1', pageNum: 1, pageSize: 20, docId: 'doc-1' },
+    });
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      total: 1,
+      nodes: [chunkNode],
+      request_id: 'req',
+    });
+
+    reply({ total: 1, nodes: [chunkNode] });
+    const text = await runCommand(['rag', 'chunk', 'list', ...index, '--format', 'text']);
+    expect(text.stdout).toMatch(/chunk-1.*manual\.md.*概述.*成功.*hidden/);
+    expect(text.stdout).toContain('完整切片正文内容');
+  });
+
+  it('adds document chunks with flags and dynamic table/image chunks via --request @file', async () => {
+    http.mockResolvedValueOnce(
+      Response.json({ code: 'Success', status_code: 200, success: true, request_id: 'add-1' }),
+    );
+    const docAdd = await run(
+      'chunk',
+      'add',
+      ...index,
+      '--data-id',
+      'file-1',
+      '--title',
+      '标题',
+      '--content',
+      '正文内容示例',
+      '--image-url',
+      'https://example.com/a.png',
+      '--image-url',
+      'https://example.com/b.png',
+    );
+    expect(docAdd.exitCode).toBe(0);
+    expect(request()).toMatchObject({
+      method: 'POST',
+      url: base + 'chunk/create',
+      body: {
+        pipelineId: 'kb-1',
+        dataId: 'file-1',
+        field: {
+          content: '正文内容示例',
+          title: '标题',
+          image_urls: ['https://example.com/a.png', 'https://example.com/b.png'],
+        },
+      },
+    });
+    expect(JSON.parse(docAdd.stdout)).toEqual({
+      index_id: 'kb-1',
+      data_id: 'file-1',
+      success: true,
+      request_id: 'add-1',
+    });
+
+    const dir = mkdtempSync(join(tmpdir(), 'rag-chunk-'));
+    const payloadPath = join(dir, 'chunk.json');
+    try {
+      writeFileSync(
+        payloadPath,
+        JSON.stringify({
+          dataId: 'excel-file-1',
+          field: { 'Product Name': 'Headphones', 'Unit Price': 299.99 },
+        }),
+      );
+      http.mockResolvedValueOnce(
+        Response.json({ code: 'Success', status_code: 200, success: true, request_id: 'add-2' }),
+      );
+      const tableAdd = await run('chunk', 'add', ...index, '--request', '@' + payloadPath);
+      expect(tableAdd.exitCode).toBe(0);
+      expect(request(1)).toMatchObject({
+        method: 'POST',
+        url: base + 'chunk/create',
+        body: {
+          pipelineId: 'kb-1',
+          dataId: 'excel-file-1',
+          field: { 'Product Name': 'Headphones', 'Unit Price': 299.99 },
+        },
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('updates chunks using pipelineId, supports empty title clearing and --no-displayed', async () => {
+    http.mockResolvedValueOnce(
+      Response.json({ code: 'Success', status_code: 200, request_id: 'upd-1' }),
+    );
+    const displayed = await run(
+      'chunk',
+      'update',
+      ...index,
+      '--chunk-id',
+      'chunk-1',
+      '--data-id',
+      'file-1',
+      '--content',
+      '这是超过十个字符的新切片正文',
+      '--displayed',
+    );
+    expect(displayed.exitCode).toBe(0);
+    expect(request()).toMatchObject({
+      method: 'POST',
+      url: base + 'chunk/update',
+      body: {
+        pipelineId: 'kb-1',
+        chunkId: 'chunk-1',
+        dataId: 'file-1',
+        content: '这是超过十个字符的新切片正文',
+        isDisplayedChunkContent: true,
+      },
+    });
+    expect(request().body).not.toHaveProperty('title');
+
+    http.mockResolvedValueOnce(
+      Response.json({ code: 'Success', status_code: 200, request_id: 'upd-2' }),
+    );
+    const cleared = await run(
+      'chunk',
+      'update',
+      ...index,
+      '--chunk-id',
+      'chunk-1',
+      '--data-id',
+      'file-1',
+      '--content',
+      '这是超过十个字符的隐藏切片正文',
+      '--title',
+      '',
+      '--no-displayed',
+    );
+    expect(cleared.exitCode).toBe(0);
+    expect(JSON.parse(cleared.stdout).warning).toContain('rag chunk list');
+    expect(request(1).body).toMatchObject({
+      pipelineId: 'kb-1',
+      title: '',
+      isDisplayedChunkContent: false,
+    });
+  });
+
+  const updateChunk = ['chunk', 'update', ...index, '--chunk-id', 'c1', '--data-id', 'd1'];
+  it.each([
+    ['--content', '1234567890'],
+    ['--content', '--no-displayed'],
+    ['--content', '--no-displayed', '--displayed'],
+    ['--content', '1234567890', '--title', '--no-displayed', '--displayed'],
+    ['--content', '1234567890', '--displayed', '--no-displayed'],
+    ['--content', '1234567890', '--no-displayed', '--displayed'],
+  ])('rejects missing values or ambiguous visibility before writing (%s %s)', async (...flags) => {
+    const result = await run(...updateChunk, ...flags);
+    expect(result.exitCode).toBe(4);
+    expect(result.stderr).toMatch(/--displayed|requires a value/);
+    expect(http).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['add', ['chunk', 'add', ...index, '--content', 'sample text']],
+    ['update', [...updateChunk, '--content', 'sample text', '--no-displayed']],
+    ['delete', ['chunk', 'delete', ...index, '--chunk-id', 'c1', '--yes']],
+  ] as const)(
+    'rejects missing or contradictory chunk %s receipts without retrying',
+    async (_, args) => {
+      for (const receipt of [
+        {},
+        { data: {} },
+        { success: true, data: false },
+        { success: true, data: { code: 'Index.InvalidParameter' } },
+        { code: 'Success', data: { status: 'FAILED', message: 'failed' } },
+        { code: 'Success', data: { status_code: 403 } },
+        { code: 'Success', data: { success: false } },
+      ]) {
+        http.mockResolvedValueOnce(Response.json({ ...receipt, request_id: 'check-write-id' }));
+        const result = await run(...args);
+        expect(result.exitCode).toBe(1);
+        expect(result.stdout).toBe('');
+        expect(result.stderr).toContain('check-write-id');
+        expect(http).toHaveBeenCalledTimes(1);
+        http.mockClear();
+      }
+    },
+  );
+
+  it('deletes up to 10 deduplicated chunks with pipelineId and requires valid deletion receipts', async () => {
+    const ids = Array.from({ length: 10 }, (_, i) => 'c-' + (i + 1));
+    const args = [...ids, 'c-1'].flatMap((id) => ['--chunk-id', id]);
+    http.mockResolvedValueOnce(
+      Response.json({ code: 'Success', status_code: 200, request_id: 'del-1' }),
+    );
+    const result = await run('chunk', 'delete', ...index, ...args, '--yes');
+    expect(result.exitCode).toBe(0);
+    expect(request()).toMatchObject({
+      method: 'POST',
+      url: base + 'chunk/delete',
+      body: { pipelineId: 'kb-1', chunkIds: ids },
+    });
+    expect(JSON.parse(result.stdout)).toEqual({
+      index_id: 'kb-1',
+      chunk_ids: ids,
+      success: true,
+      request_id: 'del-1',
+    });
+
+    http.mockResolvedValueOnce(Response.json({ data: {} }));
+    const broken = await run('chunk', 'delete', ...index, '--chunk-id', 'c-1', '--yes');
+    expect(broken.exitCode).toBe(1);
+    expect(broken.stdout).toBe('');
+    expect(broken.stderr).toContain('rag chunk list');
+
+    http.mockResolvedValueOnce(
+      Response.json({
+        code: 'Success',
+        status_code: 200,
+        success: true,
+        data: {},
+        request_id: 'del-2',
+      }),
+    );
+    const text = await runCommand([
+      'rag',
+      'chunk',
+      'delete',
+      ...index,
+      '--chunk-id',
+      'c-1',
+      '--yes',
+      '--format',
+      'text',
+    ]);
+    expect(text.stdout).toContain('Deleted 1 chunk from kb-1: c-1');
+  });
+
+  it('surfaces HTTP 200 business failures for chunk writes', async () => {
+    http.mockResolvedValueOnce(
+      Response.json({
+        code: 'Index.RateLimited',
+        status: 'FAILED',
+        message: 'too fast',
+        request_id: 'chk-err',
+      }),
+    );
+    const failed = await run('chunk', 'add', ...index, '--content', 'test content');
+    expect(failed.exitCode).toBe(1);
+    expect(JSON.parse(failed.stderr).error).toMatchObject({
+      code: 'Index.RateLimited',
+      message: expect.stringContaining('chk-err'),
+    });
+  });
+
+  it.each([
+    ['chunk', 'list', ...index, '--page-size', '101'],
+    ['chunk', 'list', ...index, '--doc-id', ' '],
+    ['chunk', 'add', ...index],
+    ['chunk', 'add', ...index, '--content', ' '],
+    ['chunk', 'add', ...index, '--content', 'a'.repeat(6001)],
+    ['chunk', 'add', ...index, '--content', 'ok', '--title', ' '],
+    ['chunk', 'add', ...index, '--content', 'ok', '--title', 't'.repeat(51)],
+    [
+      'chunk',
+      'add',
+      ...index,
+      '--content',
+      'ok',
+      ...Array.from({ length: 11 }, (_, i) => ['--image-url', 'https://example.com/' + i]).flat(),
+    ],
+    ['chunk', 'add', ...index, '--content', 'ok', '--request', '{"field":{"content":"ok"}}'],
+    ['chunk', 'add', ...index, '--request', '{"field":{}}'],
+    ['chunk', 'add', ...index, '--request', '{"fields":{"a":1}}'],
+    ['chunk', 'add', ...index, '--request', '{"pipelineId":"other","field":{"a":1}}'],
+    ['chunk', 'add', ...index, '--data-id', 'd1', '--request', '{"dataId":"d2","field":{"a":1}}'],
+    ['chunk', 'update', ...index, '--chunk-id', 'c1', '--data-id', 'd1', '--content', 'short'],
+    [
+      'chunk',
+      'update',
+      ...index,
+      '--chunk-id',
+      'c1',
+      '--data-id',
+      'd1',
+      '--content',
+      ' '.repeat(12),
+    ],
+    [
+      'chunk',
+      'update',
+      ...index,
+      '--chunk-id',
+      'c1',
+      '--data-id',
+      'd1',
+      '--content',
+      'a'.repeat(6001),
+    ],
+    [
+      'chunk',
+      'update',
+      ...index,
+      '--chunk-id',
+      'c1',
+      '--data-id',
+      'd1',
+      '--content',
+      '1234567890',
+      '--title',
+      't'.repeat(51),
+    ],
+    ['chunk', 'delete', ...index, '--yes'],
+    ['chunk', 'delete', ...index, '--chunk-id', 'c1'],
+    ['chunk', 'delete', ...index, '--chunk-id', ' ', '--yes'],
+    [
+      'chunk',
+      'delete',
+      ...index,
+      ...Array.from({ length: 11 }, (_, i) => ['--chunk-id', 'c-' + i]).flat(),
+      '--yes',
+    ],
+  ])('rejects invalid chunk arguments before sending requests (%s %s)', async (...args) => {
+    const result = await run(...args);
+    expect(result.exitCode).toBe(4);
+    expect(result.stdout).toBe('');
+    expect(http).not.toHaveBeenCalled();
   });
 });
