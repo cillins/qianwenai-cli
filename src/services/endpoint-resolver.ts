@@ -1,3 +1,4 @@
+// Modified for qianwenai-cli. Derived from QianWen CLI under Apache-2.0. See NOTICE.
 /** Endpoint resolution for model-inference calls. */
 
 import { CliError } from '../utils/errors.js';
@@ -39,14 +40,14 @@ export function isTokenPlanToken(token: string | undefined): boolean {
 export class EndpointResolver {
   constructor(private readonly deps: EndpointResolverDeps) {}
 
-  resolve(endpointFlag?: string, token?: string): string {
+  resolve(endpointFlag?: string, token?: string, defaultEndpoint = site.dashscopeEndpoint): string {
     const candidate =
       firstNonBlank(endpointFlag) ??
       firstNonBlank(this.deps.readEnv(ENDPOINT_ENV_NAME)) ??
       firstNonBlank(this.deps.readConfig('model.endpoint'));
 
     if (candidate === undefined) {
-      return isTokenPlanToken(token) ? site.tokenPlanEndpoint : site.dashscopeEndpoint;
+      return isTokenPlanToken(token) ? site.tokenPlanEndpoint : defaultEndpoint;
     }
 
     const preset = PRESET_ENDPOINTS[candidate];

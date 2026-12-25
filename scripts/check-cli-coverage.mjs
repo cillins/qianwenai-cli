@@ -209,6 +209,19 @@ const cases = [
   ],
   ['memory schema delete', ['--schema-id', '--yes', '--api-key', '--format']],
   [
+    'music generate',
+    [
+      '--lyrics',
+      '--title',
+      '--ref-audio',
+      '--audio-format',
+      '--watermark',
+      '--no-watermark',
+      '--wait',
+      '--no-wait',
+    ],
+  ],
+  [
     'video generate',
     [
       '--duration',

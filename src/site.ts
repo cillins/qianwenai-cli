@@ -13,6 +13,7 @@ export const site = {
   csDataEndpoint: 'https://cs-data.qianwenai.com',
   authEndpoint: 'https://t.qianwenai.com',
   dashscopeEndpoint: 'https://dashscope.aliyuncs.com',
+  beijingEndpoint: 'https://cn-beijing.maas.qianwenaiapi.com',
   agentInfraEndpoint: 'https://maas.qianwenaiapi.com',
   managedAgentEndpoint: 'https://cn-beijing.maas.qianwenaiapi.com/api/v1/agentstudio',
   dashscopeEndpointName: 'dashscope',

@@ -412,13 +412,49 @@ try {
     JSON.parse(run([...video, '--request', '{"parameters":{"duration":10}}'], 4, key)).error.code,
     'PARAM_LAYER_CONFLICT',
   );
+  assert.match(run(['music', 'generate', '--help']), /--ref-audio/);
+  const reference = Buffer.alloc(320 * 1024);
+  reference.write('ID3');
+  writeFileSync(join(home, 'demo.mp3'), reference);
+  writeFileSync(join(home, 'lyrics.txt'), '[Verse]\n沿着海岸走');
+  const music = [
+    'music',
+    'generate',
+    '参考音频1，改编为民谣',
+    '--lyrics',
+    '@lyrics.txt',
+    '--ref-audio',
+    'demo.mp3',
+    '--no-watermark',
+    '--format',
+    'json',
+  ];
+  const song = JSON.parse(run([...music, '--out', './song.wav'], 0, key)).data;
+  assert.equal(resolve(home, song.audio.path), join(home, 'song.wav'));
+  assert.equal(readFileSync(join(home, 'song.wav'), 'utf8'), 'wav result');
+  const queuedSong = JSON.parse(run([...music, '--no-wait'], 0, key)).data;
+  assert.equal(queuedSong.task_id, 'music-1');
+  assert.equal(queuedSong.task_status, 'PENDING');
+  const savedSong = JSON.parse(
+    run(['task', 'get', queuedSong.task_id, '--out', 'later.mp3', '--format', 'json'], 0, key),
+  ).data;
+  assert.equal(savedSong.path, 'later.mp3');
+  assert.equal(readFileSync(join(home, savedSong.path), 'utf8'), 'mp3 result');
+  for (const data of [song, savedSong]) {
+    assert.equal(data.task_id, 'music-1');
+    assert.equal(data.task_status, 'SUCCEEDED');
+    assert.equal(data.title, '海岸');
+    assert.equal(data.audio_url, 'https://mock.test/song.mp3');
+    assert.equal(data.raw_audio_url, 'https://mock.test/song.wav');
+    assert.deepEqual(data.timed_lyrics, [{ text: '沿着海岸走', start_ms: 0, end_ms: 3400 }]);
+  }
   assert.equal(JSON.parse(run(['auth', 'status', '--format', 'json'])).authenticated, false);
   for (const step of ['init', 'validate', 'install']) run(['plugin', step, './hello-demo']);
   assert.equal(JSON.parse(run(['hello-demo', 'hello', 'Alice', '--format', 'json'])).name, 'Alice');
   run(['plugin', 'uninstall', 'hello-demo']);
   assert.deepEqual(JSON.parse(run(['plugin', 'list', '--format', 'json'])).plugins, []);
   console.log(
-    'Passed offline chat, streaming, Managed Agent event history and stream output modes, memory extraction, search, profiles, updates and deletion, REST RAG knowledge base and document management, storage and QPS monitoring, service discovery, retrieval, search and reranking, Qwen Image generation, editing and model validation, Token Plan images, pay-as-you-go uploads, video usage, last frame downloads, quiet mode, auth status and plugin lifecycle.',
+    'Passed offline chat, streaming, Managed Agent event history and stream output modes, memory extraction, search, profiles, updates and deletion, REST RAG knowledge base and document management, storage and QPS monitoring, service discovery, retrieval, search and reranking, Qwen Image generation, editing and model validation, Token Plan images, pay-as-you-go uploads, video usage, last frame downloads, HappyShrimp music tasks and WAV/MP3 downloads, quiet mode, auth status and plugin lifecycle.',
   );
 } finally {
   rmSync(home, { force: true, recursive: true });

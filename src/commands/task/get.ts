@@ -55,6 +55,7 @@ export function taskGetAction(
 const URL_FIELDS: Record<string, string> = {
   video: 'video_url',
   audio: 'audio_url',
+  music: 'audio_url',
   image: 'image_url',
   transcription: 'transcription_url',
 };
@@ -102,13 +103,19 @@ function renderTask(envelope: SuccessEnvelope, format: ResolvedFormat): void {
       const label = type !== undefined ? (URL_FIELDS[type] ?? 'url') : 'url';
       const savedPath = readString(data, 'path');
       const expires = readString(data, 'expires_in') ?? '24h';
+      if (type === 'music') {
+        const title = readString(data, 'title');
+        if (title !== undefined) lines.push(detail(`${labelText('title')}  ${title}`));
+      }
       if (savedPath !== undefined) {
         lines.push(...savedLines([savedPath]));
         lines.push(detail(hintText(`已保存到本地，原始 URL ${expires} 后失效`)));
       } else {
-        const url = readString(data, label);
-        if (url !== undefined) {
-          lines.push(detail(`${labelText(label)}  ${url}${expiryNote(expires)}`));
+        for (const field of type === 'music' ? [label, 'raw_audio_url'] : [label]) {
+          const url = readString(data, field);
+          if (url !== undefined) {
+            lines.push(detail(`${labelText(field)}  ${url}${expiryNote(expires)}`));
+          }
         }
       }
       if (type === 'video') lines.push(...lastFrameLines(data), ...videoUsageLines(envelope.meta));
@@ -160,7 +167,7 @@ export function registerTaskGetCommand(parent: Command): Command {
     .description('Query an asynchronous task by id')
     .option(
       '--out <path>',
-      'Output file or directory for downloaded images, video, audio or 3D assets',
+      'Output file or directory for images, video, audio or 3D assets. HappyShrimp: omit for links, .wav for WAV, otherwise MP3.',
     )
     .option(
       '--save-last-frame <path>',

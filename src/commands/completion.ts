@@ -8,6 +8,7 @@ import {
 import {
   COMMAND_FLAGS,
   COMMAND_FLAG_VALUES,
+  MUSIC_SWITCHES,
   REPEATABLE_VIDEO_FLAGS,
   VIDEO_SWITCHES,
 } from '../repl/completer.js';
@@ -29,11 +30,14 @@ import {
 import { TOKEN_PLAN_PURCHASE_TYPES } from '../types/tokenplan-purchase.js';
 
 type ShellType = 'zsh' | 'bash' | 'fish';
+type Switches = readonly (readonly [string, string, string])[];
 
 const imageModels = COMMAND_FLAG_VALUES['image generate']['--model'].join(' ');
 const imageSizes = COMMAND_FLAG_VALUES['image generate']['--size'].join(' ');
 const memoryPlans = COMMAND_FLAG_VALUES['memory search']['--plan'].join(' ');
 const memoryTypes = COMMAND_FLAG_VALUES['memory search']['--memory-type'].join(' ');
+const musicModels = COMMAND_FLAG_VALUES['music generate']['--model'].join(' ');
+const musicFormats = COMMAND_FLAG_VALUES['music generate']['--audio-format'].join(' ');
 const videoValues = COMMAND_FLAG_VALUES['video generate'];
 const videoModels = videoValues['--model'].join(' ');
 const videoModes = videoValues['--mode'].join(' ');
@@ -94,10 +98,11 @@ function generateZshCompletion(): string {
       key === 'mode' ? `mode:(${videoModes})` : key === 'refLink' ? 'url:()' : 'path:_files';
     return `'${repeat}${flag}[${description}]:${value}'`;
   });
-  const videoSwitches = VIDEO_SWITCHES.flatMap(([name, on, off]) => [
-    `'(--${name} --no-${name})--${name}[${on}]'`,
-    `'(--${name} --no-${name})--no-${name}[${off}]'`,
-  ]);
+  const switches = (options: Switches) =>
+    options.flatMap(([name, on, off]) => [
+      `'(--${name} --no-${name})--${name}[${on}]'`,
+      `'(--${name} --no-${name})--no-${name}[${off}]'`,
+    ]);
   // _arguments treats unescaped colons as argument separators.
   const zshRatios = videoRatios.replaceAll(':', '\\:');
   // The script is meant to be eval'd from .zshrc, not placed in $fpath, so the
@@ -285,7 +290,7 @@ ${extraCompletions('zsh', cli)}
               '--ratio[Aspect ratio]:ratio:(${zshRatios})' \\
               '--dynamic-range[Video dynamic range]:range:(${videoDynamicRanges})' \\
               '--output-format[Video file format]:format:(${videoOutputFormats})' \\
-              ${videoSwitches.join(' \\\n              ')} \\
+              ${switches(VIDEO_SWITCHES).join(' \\\n              ')} \\
               '--timeout[Max seconds to wait]:seconds:()' \\
               '--out[Output file or directory]:path:_files' \\
               '--save-last-frame[${lastFrameDescription}]:path:_files' \\
@@ -369,11 +374,16 @@ ${extraCompletions('zsh', cli)}
           generate)
             _arguments \\
               '1:prompt:()' \\
-              '--model[Model to use]:id:()' \\
+              '--model[Model to use]:id:(${musicModels})' \\
+              '--lyrics[HappyShrimp lyrics or @file]:lyrics:{compset -P @ && _files}' \\
+              '--title[HappyShrimp song title]:title:()' \\
+              '*--ref-audio[HappyShrimp reference audio or JSON]:path:_files' \\
+              '--audio-format[Audio download format]:format:(${musicFormats})' \\
+              ${switches(MUSIC_SWITCHES).join(' \\\n              ')} \\
               '--out[Output file or directory]:path:_files' \\
               '--timeout[Max seconds to wait]:seconds:()' \\
-              '--no-stream[Wait for the whole response in one request]' \\
-              '--request[Native request body passthrough]:json:()' \\
+              '--no-stream[Wait for the complete Fun-Music response]' \\
+              '--request[Native request body passthrough]:json:{compset -P @ && _files}' \\
               '--api-key[API key for this invocation]:key:()' \\
               '--format[Output format]:format:(table json text)' \\
               '(-h --help)'{-h,--help}'[Show help]'
@@ -851,14 +861,14 @@ function generateBashCompletion(): string {
     .filter(([key]) => key !== 'mode' && key !== 'refLink')
     .map(([, flag]) => flag)
     .join('|');
-  const fileAndFlagCases = (key: 'video generate' | 'task get') =>
-    `--out|--save-last-frame${key === 'video generate' ? '|' + videoPaths : ''})
+  const fileAndFlagCases = (key: 'video generate' | 'music generate' | 'task get', paths: string) =>
+    `--out|${paths})
                 ${bashFileCompletion} ;;
               *)
                 local flag used
                 for flag in $(compgen -W "${COMMAND_FLAGS[key].join(' ')} -h --help" -- "$cur"); do
                   case "$flag" in
-                    ${[...REPEATABLE_VIDEO_FLAGS].join('|')}) COMPREPLY+=("$flag"); continue ;;
+                    ${key === 'music generate' ? '--ref-audio' : [...REPEATABLE_VIDEO_FLAGS].join('|')}) COMPREPLY+=("$flag"); continue ;;
                   esac
                   for used in "\${COMP_WORDS[@]:3:COMP_CWORD-3}"; do
                     used="\${used%%=*}"
@@ -973,7 +983,7 @@ ${extraCompletions('bash', cli)}
               --dynamic-range) COMPREPLY=( $(compgen -W "${videoDynamicRanges}" -- "$cur") ) ;;
               --output-format) COMPREPLY=( $(compgen -W "${videoOutputFormats}" -- "$cur") ) ;;
               --ref-link) ;;
-              ${fileAndFlagCases('video generate')}
+              ${fileAndFlagCases('video generate', '--save-last-frame|' + videoPaths)}
             esac
             return 0 ;;
         esac ;;
@@ -988,13 +998,26 @@ ${extraCompletions('bash', cli)}
         esac ;;
       music)
         case "$sub" in
-          generate) COMPREPLY=( $(compgen -W "--model --out --timeout --no-stream --request --api-key --format -h --help" -- "$cur") ); return 0 ;;
+          generate)
+            case "$prev" in
+              --model) COMPREPLY=( $(compgen -W "${musicModels}" -- "$cur") ) ;;
+              --audio-format) COMPREPLY=( $(compgen -W "${musicFormats}" -- "$cur") ) ;;
+              --title|--timeout|--api-key) ;;
+              --lyrics|--request)
+                if [[ "$cur" == @* ]]; then
+                  local path
+                  while IFS= read -r path; do COMPREPLY+=("@$path"); done < <(compgen -f -- "\${cur#@}")
+                  compopt -o filenames 2>/dev/null || true
+                fi ;;
+              ${fileAndFlagCases('music generate', '--ref-audio')}
+            esac
+            return 0 ;;
         esac ;;
       task)
         case "$sub" in
           get)
             case "$prev" in
-              ${fileAndFlagCases('task get')}
+              ${fileAndFlagCases('task get', '--save-last-frame')}
             esac
             return 0 ;;
         esac ;;
@@ -1143,13 +1166,14 @@ function generateFishCompletion(): string {
   // Keep the flag active while completing its value (the previous token).
   const singleValue = (command: string, name: string) =>
     `complete -c ${cli} -n '${helperPrefix}_seen_path ${command}; and not contains -- --${name} (commandline -opc)[1..-2]; and not string match -q -- "--${name}=*" (commandline -opc)' -l ${name}`;
-  const videoSwitches = VIDEO_SWITCHES.flatMap(([name, on, off]) => {
-    const guard = `${videoGuard}; and not __fish_seen_argument -l ${name} -l no-${name}`;
-    return [
-      `complete -c ${cli} -n '${guard}' -l ${name} -d '${on}'`,
-      `complete -c ${cli} -n '${guard}' -l no-${name} -d '${off}'`,
-    ];
-  });
+  const switches = (command: string, options: Switches) =>
+    options.flatMap(([name, on, off]) => {
+      const guard = `${helperPrefix}_seen_path ${command}; and not __fish_seen_argument -l ${name} -l no-${name}`;
+      return [
+        `complete -c ${cli} -n '${guard}' -l ${name} -d '${on}'`,
+        `complete -c ${cli} -n '${guard}' -l no-${name} -d '${off}'`,
+      ];
+    });
   const videoOptions = videoReferenceOptions.map(([key, flag, description]) => {
     const value = key === 'mode' ? `-x -a '${videoModes}'` : key === 'refLink' ? '-x' : '-r';
     return `${videoCommand} -l ${flag.slice(2)} -d '${description}' ${value}`;
@@ -1317,7 +1341,7 @@ ${videoCommand} -l resolution -d 'Video resolution' -x -a '${videoResolutions}'
 ${singleValue('video generate', 'ratio')} -d 'Aspect ratio' -x -a '${videoRatios}'
 ${singleValue('video generate', 'dynamic-range')} -d 'Video dynamic range' -x -a '${videoDynamicRanges}'
 ${singleValue('video generate', 'output-format')} -d 'Video file format' -x -a '${videoOutputFormats}'
-${videoSwitches.join('\n')}
+${switches('video generate', VIDEO_SWITCHES).join('\n')}
 ${videoCommand} -l timeout  -d 'Max seconds to wait'
 ${singleValue('video generate', 'out')} -d 'Output file or directory' -r
 ${singleValue('video generate', 'save-last-frame')} -d '${lastFrameDescription}' -r
@@ -1354,13 +1378,18 @@ complete -c ${cli} -n '__fish_seen_subcommand_from model3d; and __fish_seen_subc
 complete -c ${cli} -n '__fish_seen_subcommand_from model3d; and __fish_seen_subcommand_from generate' -l format          -d 'Output format' -a 'table json text'
 
 # ── music generate flags ──────────────────────────────────────────────────────
-complete -c ${cli} -n '__fish_seen_subcommand_from music; and __fish_seen_subcommand_from generate' -l model     -d 'Model to use'
-complete -c ${cli} -n '__fish_seen_subcommand_from music; and __fish_seen_subcommand_from generate' -l out       -d 'Output file or directory' -r
-complete -c ${cli} -n '__fish_seen_subcommand_from music; and __fish_seen_subcommand_from generate' -l timeout   -d 'Max seconds to wait'
-complete -c ${cli} -n '__fish_seen_subcommand_from music; and __fish_seen_subcommand_from generate' -l no-stream -d 'Wait for the whole response in one request'
-complete -c ${cli} -n '__fish_seen_subcommand_from music; and __fish_seen_subcommand_from generate' -l request   -d 'Native request body passthrough'
-complete -c ${cli} -n '__fish_seen_subcommand_from music; and __fish_seen_subcommand_from generate' -l api-key   -d 'API key for this invocation'
-complete -c ${cli} -n '__fish_seen_subcommand_from music; and __fish_seen_subcommand_from generate' -l format    -d 'Output format' -a 'table json text'
+${singleValue('music generate', 'model')} -d 'Model to use' -x -a '${musicModels}'
+${singleValue('music generate', 'lyrics')} -d 'HappyShrimp lyrics or @file' -x -a '(${helperPrefix}_agent_body)'
+${singleValue('music generate', 'title')} -d 'HappyShrimp song title' -x
+complete -c ${cli} -n '${helperPrefix}_seen_path music generate' -l ref-audio -d 'HappyShrimp reference audio or JSON' -r
+${singleValue('music generate', 'audio-format')} -d 'Audio download format' -x -a '${musicFormats}'
+${switches('music generate', MUSIC_SWITCHES).join('\n')}
+${singleValue('music generate', 'out')} -d 'Output file or directory' -r
+${singleValue('music generate', 'timeout')} -d 'Max seconds to wait' -x
+complete -c ${cli} -n '${helperPrefix}_seen_path music generate; and not __fish_seen_argument -l no-stream' -l no-stream -d 'Wait for the complete Fun-Music response'
+${singleValue('music generate', 'request')} -d 'Native request body passthrough' -x -a '(${helperPrefix}_agent_body)'
+${singleValue('music generate', 'api-key')} -d 'API key for this invocation' -x
+${singleValue('music generate', 'format')} -d 'Output format' -x -a 'table json text'
 
 # ── models subcommands ────────────────────────────────────────────────────────
 complete -c ${cli} -n '__fish_seen_subcommand_from models; and not __fish_seen_subcommand_from list info search capabilities' -f

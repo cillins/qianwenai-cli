@@ -1,3 +1,4 @@
+// Modified for qianwenai-cli. Derived from QianWen CLI under Apache-2.0. See NOTICE.
 /**
  * Command-layer tests for `task get`.
  *
@@ -112,6 +113,31 @@ describe('task get — argument handling', () => {
 });
 
 describe('task get — output', () => {
+  it('shows the title and both music formats without dumping the lyrics in text mode', async () => {
+    holder.get.mockResolvedValue({
+      meta: {},
+      data: {
+        type: 'music',
+        task_status: 'SUCCEEDED',
+        title: '晨光',
+        lyrics: '歌词正文',
+        audio_url: 'https://media.example/song.mp3',
+        raw_audio_url: 'https://media.example/song.wav',
+      },
+    });
+    const result = await runCommand(registerTaskCommands, [
+      'task',
+      'get',
+      'song-1',
+      '--format',
+      'text',
+    ]);
+    expect(result.stdout).toContain('晨光');
+    expect(result.stdout).toContain('audio_url  https://media.example/song.mp3');
+    expect(result.stdout).toContain('raw_audio_url  https://media.example/song.wav');
+    expect(result.stdout).not.toContain('歌词正文');
+  });
+
   it('renders the frame link when there is no local frame', async () => {
     holder.get.mockResolvedValue({
       meta: {},

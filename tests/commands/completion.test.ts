@@ -517,6 +517,75 @@ describe('completion generate — Qwen Image', () => {
   });
 });
 
+describe('completion generate — HappyShrimp', () => {
+  it('offers Zsh reference files, model and format choices, and paired switches', async () => {
+    const script = await generateScript('zsh');
+    const music = script.split('\n    music)\n')[1].split('\n      ;;')[0];
+    expect(music).toContain(']:id:(happyshrimp-2.0 fun-music-v1)');
+    expect(music).toContain(']:format:(mp3 wav)');
+    expect(music).toMatch(/'\*--ref-audio\[[^\]]+\]:path:_files'/);
+    expect(music).toContain(':lyrics:{compset -P @ && _files}');
+    expect(music).toContain('--title[');
+    for (const name of ['watermark', 'wait']) {
+      expect(music).toContain(`(--${name} --no-${name})--${name}[`);
+      expect(music).toContain(`(--${name} --no-${name})--no-${name}[`);
+    }
+  });
+
+  it('scopes Fish values and repeatable references to music generation', async () => {
+    const lines = (await generateScript('fish'))
+      .split('\n')
+      .filter((s) => s.includes('_seen_path music generate'));
+    const option = (name: string) => lines.find((s) => s.includes(`' -l ${name} `));
+    expect(option('model')).toContain("-x -a 'happyshrimp-2.0 fun-music-v1'");
+    expect(option('audio-format')).toContain("-x -a 'mp3 wav'");
+    expect(option('ref-audio')).toMatch(/_seen_path music generate' -l ref-audio .* -r$/);
+    expect(option('lyrics')).toContain(" -x -a '(__qianwenai_agent_body)'");
+    expect(option('title')).toMatch(/ -x$/);
+    for (const name of ['watermark', 'wait']) {
+      expect(option(name)).toContain(`not __fish_seen_argument -l ${name} -l no-${name}`);
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'completes Bash values, files and unused music flags',
+    async () => {
+      const script = await generateScript('bash');
+      const lines = execFileSync('bash', ['--norc', '--noprofile'], {
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH },
+        input: `${script}
+        suggest() {
+          COMP_WORDS=(qianwenai music generate "$@")
+          COMP_CWORD=$((\${#COMP_WORDS[@]}-1))
+          _qianwenai
+          echo "\${COMPREPLY[*]}"
+        }
+        suggest --model ''
+        suggest --audio-format ''
+        suggest --lyrics @package.j
+        suggest --ref-audio package.j
+        suggest --no-wait --watermark --ref-audio demo.wav --title demo --
+      `,
+      })
+        .trim()
+        .split('\n');
+      expect(lines.slice(0, 4)).toEqual([
+        'happyshrimp-2.0 fun-music-v1',
+        'mp3 wav',
+        '@package.json',
+        'package.json',
+      ]);
+      const flags = lines[4].split(' ');
+      expect(flags).toContain('--ref-audio');
+      expect(flags).toContain('--lyrics');
+      for (const flag of ['--title', '--watermark', '--no-watermark', '--wait', '--no-wait']) {
+        expect(flags).not.toContain(flag);
+      }
+    },
+  );
+});
+
 describe('completion generate — video references', () => {
   it.each(['bash', 'zsh', 'fish'])('%s offers video options, models and modes', async (shell) => {
     const script = await generateScript(shell);

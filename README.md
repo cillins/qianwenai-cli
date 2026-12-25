@@ -6,10 +6,11 @@
 - **知识库**　创建文档、表格、图片或音视频知识库，按文件或类目导入，管理切片，检索原文和出处，查看检索流量和索引存储用量。
 - **记忆库**　按用户保存和检索跨会话偏好，从指定对话提取事实记忆和用户画像，管理画像模板。
 - **图片与视频**　用 Qwen Image 生图或编辑图片，用万相 3.0 或 HappyWan 生成、编辑或延长视频。支持本地素材、首尾帧和多素材参考。
+- **音乐**　用 HappyShrimp 2.0 根据描述或歌词创作歌曲，也可以上传参考音频翻唱、编辑指定片段，保存 MP3 或 WAV。
 - **模型与用量**　离线查看生图和视频模型支持的参数，登录后查询在线模型目录、用量、余额和账单。
 - **脚本与 Agent**　用 JSON 读取结果，按任务 ID 取回生成文件。完整版提供 [18 个中文技能](#agent-技能套件)，Forge 版包含其中 **15 个**。所有技能均可单独安装。
 
-[一句话初始化](#一句话初始化) · [安装与运行](#安装与运行) · [授权方式](#授权方式) · [知识库](#知识库管理与检索) · [记忆库](#记忆库与用户画像) · [托管智能体](#managed-agent-托管智能体) · [图片](#图片生成与编辑) · [视频](#视频生成与参考素材) · [本地素材](#本地素材与-token-plan) · [命令导航](#命令导航) · [常见问题](#常见问题)
+[一句话初始化](#一句话初始化) · [安装与运行](#安装与运行) · [授权方式](#授权方式) · [知识库](#知识库管理与检索) · [记忆库](#记忆库与用户画像) · [托管智能体](#managed-agent-托管智能体) · [图片](#图片生成与编辑) · [视频](#视频生成与参考素材) · [音乐](#音乐生成与编辑) · [本地素材](#本地素材与-token-plan) · [命令导航](#命令导航) · [常见问题](#常见问题)
 
 ## 一句话初始化
 
@@ -112,7 +113,7 @@ qianwenai chat create "用一句话解释向量检索" --stream
 | 语音识别 | `qianwenai audio transcribe ./meeting.wav` |
 | 语音合成 | `qianwenai audio speech "欢迎使用千问" --out ./results/` |
 | 3D 模型 | `qianwenai model3d generate "一把木椅" --no-wait` |
-| 音乐 | `qianwenai music generate "轻快的器乐小曲" --out ./results/` |
+| [音乐](#音乐生成与编辑) | `qianwenai music generate "轻快的钢琴小曲，纯音乐无人声" --out ./results/` |
 
 `chat create` 是单轮对话。需要传完整消息列表时，可用 `qianwenai chat create --request @request.json --format json`。`--request` 支持 JSON 对象、`@文件` 和 `-`（标准输入）。CLI 不会自动读取 JSON 中的本地素材路径，视频请求会拒绝这些路径。请使用对应的[本地素材参数](#本地素材与-token-plan)。
 
@@ -629,7 +630,7 @@ qianwenai task get TASK_ID --out ./results/ --format json
 ```
 
 - `--no-wait` 提交成功时退出码为 0。等待超时则为 8。两种情况都可以用原任务 ID 继续查询，重复提交可能再次计费。
-- `task get` 每次只查一次。查看 `data.task_status`，若仍在排队或运行，稍后再次查询。成功后默认下载到当前目录，可用 `--out` 改位置。只传 `--save-last-frame` 时仅下载尾帧。
+- `task get` 每次只查一次。查看 `data.task_status`，若仍在排队或运行，稍后再次查询。视频任务成功后默认下载到当前目录，可用 `--out` 改位置。只传 `--save-last-frame` 时仅下载尾帧。
 - 任务状态为 `FAILED` 时退出码为 1，原因见 `data.code` 和 `data.message`。
 
 ### 选择素材
@@ -756,6 +757,50 @@ qianwenai video generate "镜头掠过湖面" \
 - 快捷参数可与 `--request` 中的其他参数共用，如 `--model happywan --ratio 9:16 --request '{"parameters":{"return_last_frame":true}}'`。快捷参数与原生 `parameters` 重复设置同一输出字段会返回 `PARAM_LAYER_CONFLICT`，例如同时使用 `--no-audio` 和 `parameters.audio`。不要同时传位置提示词和原生 `input`。
 - `video generate` 和 `task get` 在 JSON 的 `meta.usage` 中保留服务端用量，兼容旧版 `output.usage`，重名字段优先采用顶层值。文本输出按实际返回值显示输入、输出、总时长及画面信息。平台未返回用量时不会估算。
 
+## 音乐生成与编辑
+
+`qianwenai music generate` 默认使用 [HappyShrimp 2.0](https://platform.qianwenai.com/docs/developer-guides/speech/happyshrimp-guide)（`happyshrimp-2.0`）。请开通模型并使用北京地域的 API Key。该模型[按生成首数计费](https://platform.qianwenai.com/docs/api-reference/music-generation/happyshrimp/create-task)，没有免费额度，使用参考音频会影响单价。以下生成命令各提交一首，请按需选用。
+
+```sh
+# 描述主题、曲风和人声，模型自动作词。纯音乐在提示词中写明无人声
+qianwenai music generate "写一首关于海边小镇的民谣，轻柔女声，木吉他伴奏" --out town.mp3
+qianwenai music generate "约 60 秒旅行配乐，钢琴和弦乐，纯音乐无人声" --out travel.wav
+
+# 用 UTF-8 文件中的歌词演唱，关闭片尾可听水印
+qianwenai music generate "民谣，副歌加入和声" --lyrics @lyrics.txt --title "归途" --no-watermark --out home.wav
+
+# 按 --ref-audio 的顺序引用音频，先取得任务 ID
+qianwenai music generate "用音频2的音色翻唱音频1，保留原有旋律和伴奏" \
+  --ref-audio song.mp3 --ref-audio voice.wav --no-wait --format json
+
+# 编辑原曲时，在提示词里指明修改位置。start_ms 和 end_ms 限定的是参考素材范围
+qianwenai music generate "把音频1第一遍副歌的吉他换成钢琴，其余保持不变" \
+  --ref-audio '{"url":"./demo.wav","tags":["歌曲小样"],"start_ms":0,"end_ms":30000}' --out edit.mp3
+```
+
+- 提示词必填，最多 5000 字符，时长写在提示词中（10 秒到 10 分钟，实际时长可能有偏差）。`--title` 最多 50 字符。`--lyrics` 可直接传文本或 `@文件`，最多 5000 字符，可用 `[Verse]`、`[Chorus]` 分段。要保留原词，请传入含重复段落的完整歌词。
+- `--ref-audio` 可重复 1～3 次，支持本地 MP3/WAV、公网 HTTP(S) 链接、完整的音频 Data URI 或上述 JSON 对象。本地音频会转成 Base64 Data URI 随请求发送，无需另传 OSS。每条音频须为 320 KB～25 MB、10 秒～10 分钟、16～48 kHz。时长、采样率及远端文件内容由服务端校验。请使用有权使用的素材。
+- 每条参考可加最多 3 个 `tags`，每个最多 10 字符。`start_ms` 和 `end_ms` 成对使用，单位为整数毫秒。原生请求可用 `--request @song.json`、`--request -` 或内联 JSON，`input.ref_audios[].url` 限公网链接或 Data URI。本地路径通过 `--ref-audio` 传入。同一字段不能同时使用快捷参数和原生字段。
+- 省略水印参数时沿用服务端默认值，结尾有可听的 AI 生成声明。`--watermark` 和 `--no-watermark` 可显式开关。下载格式默认 MP3，`--out song.wav` 自动选 WAV。保存到目录时可用 `--audio-format wav --out ./results/`。文件扩展名和格式需一致。
+
+### 查询音乐任务与下载
+
+默认等待最多 900 秒，成功后将所选音频保存到 `--out`，省略路径时写入当前目录，文件名含任务 ID。HappyShrimp 不覆盖已有文件。`--no-wait` 仅提交，等待超时（退出码 8）也会返回 `data.task_id`。请使用同一个 Key 和任务 ID 续查，避免重复生成。
+
+```sh
+# 每次查询一次。省略 --out 时只返回音乐任务状态、结果链接和元数据
+qianwenai task get TASK_ID --format json
+qianwenai task get TASK_ID --out cover.wav
+```
+
+[任务成功后](https://platform.qianwenai.com/docs/api-reference/music-generation/happyshrimp/query-result)，MP3（`data.audio_url`）和 WAV（`data.raw_audio_url`）是同一首歌的两种格式，链接有效期 24 小时。JSON 还会保留 `data.title`、人声歌曲的 `data.lyrics` 和逐句毫秒时间戳 `data.timed_lyrics`，以及平台返回的 `meta.usage`。生成命令的保存位置见 `data.audio.path`，用 `task get --out` 下载时见 `data.path`。
+
+旧脚本若使用 Fun-Music 的 SSE、`--no-stream` 或 `input.is_instrumental`，请显式指定 `--model fun-music-v1`。该模型默认流式接收，超时默认 300 秒，不支持异步续查。
+
+```sh
+qianwenai music generate --model fun-music-v1 --request '{"input":{"prompt":"钢琴独奏","is_instrumental":true}}' --out piano.mp3
+```
+
 ## Agent 技能套件
 
 18 个中文技能统一维护在仓库根目录 [`skills/`](./skills/)。每个技能都有独立的 `SKILL.md`。CLI 和 npm 包直接从这里读取。克隆仓库、构建 CLI 或运行 `skills list` 均不会将技能安装到本地 Agent。
@@ -810,7 +855,7 @@ qianwenai skills install @qianwenai-cli/qianwenai-video-generation --dir "$skill
 | [qianwenai-video-generation](./skills/qianwenai-video-generation/SKILL.md) | 生成、编辑、延长视频和衔接分镜 | 用 HappyWan 生成两个分镜，把第一段尾帧用作下一段首帧。 |
 | [qianwenai-audio-tts](./skills/qianwenai-audio-tts/SKILL.md) | 把文字合成为语音 | 用千问把这段文案合成为旁白。 |
 | [qianwenai-audio-asr](./skills/qianwenai-audio-asr/SKILL.md) | 将录音文件或音频链接转成文字 | 用千问把 `meeting.wav` 转成中文逐字稿，保留原话。 |
-| [qianwenai-music-generation](./skills/qianwenai-music-generation/SKILL.md) | 用 Fun-Music 生成配乐、纯器乐或歌曲 | 用 Fun-Music 给旅行短片做一段木吉他配乐，不要人声。 |
+| [qianwenai-music-generation](./skills/qianwenai-music-generation/SKILL.md) | 用 HappyShrimp 生成配乐、演唱歌词、翻唱或编辑歌曲，也支持 Fun-Music | 让 HappyShrimp 按 lyrics.txt 演唱这首民谣，保存为 WAV。 |
 | [qianwenai-3d-generation](./skills/qianwenai-3d-generation/SKILL.md) | 从文字或单张图片生成 3D 模型 | 用 Tripo 把这张花瓶照片做成 3D 模型，纹理要精细。 |
 | [qianwenai-task](./skills/qianwenai-task/SKILL.md) | 按已有任务 ID 查进度、取回文件或转写结果 | 刚才的视频等超时了，用原任务 ID 下载到 `results/`，不要重新生成。 |
 | [qianwenai-docs](./skills/qianwenai-docs/SKILL.md) | 检索平台文档，核对 API 字段和用法 | 查千问文档中 HappyWan 返回尾帧的参数和结果字段，附原文链接。 |
@@ -852,7 +897,7 @@ qianwenai skills install @qianwenai-cli/qianwenai-video-generation --dir "$skill
 | --- | --- |
 | `qianwenai: command not found` | 在仓库根目录用 `node dist/bin/qianwenai.js --version` 检查构建。能显示版本时执行 `npm link`，并确认 npm 的全局命令目录在 `PATH` 中。 |
 | 已登录，推理仍提示 `AUTH_REQUIRED` 或 401 | 网页登录只用于管理命令。检查当前进程是否有推理 Key，尤其注意优先级更高的 `QIANWEN_API_KEY` 和自定义端点。 |
-| 能看到模型，但调用提示 `AccessDenied` | 核对业务空间、套餐、模型开通状态和 Key 权限。[Tripo 3D](https://platform.qianwenai.com/docs/api-reference/3d-generation/create-task) 和 [Fun-Music](https://platform.qianwenai.com/docs/api-reference/music-generation/fun-music) 还可能需要单独开通。 |
+| 能看到模型，但调用提示 `AccessDenied` | 核对业务空间、套餐、模型开通状态和 Key 权限。[Tripo 3D](https://platform.qianwenai.com/docs/api-reference/3d-generation/create-task)、[HappyShrimp](https://platform.qianwenai.com/docs/developer-guides/speech/happyshrimp-guide) 和 [Fun-Music](https://platform.qianwenai.com/docs/api-reference/music-generation/fun-music) 还可能需要单独开通。 |
 | `LOCAL_UPLOAD_UNSUPPORTED` | 对照[本地素材支持范围](#本地素材与-token-plan)检查模型、密钥和文件类型。如果模型支持 URL，可改用它能访问的 HTTPS 链接。 |
 | 视频等待超时或没找到文件 | 用原任务 ID [查询并下载](#异步任务与下载)，无需重新生成。 |
 

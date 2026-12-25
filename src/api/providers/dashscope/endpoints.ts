@@ -1,3 +1,4 @@
+// Modified for qianwenai-cli. Derived from QianWen CLI under Apache-2.0. See NOTICE.
 /** DashScope HTTP paths. */
 
 export const CHAT_COMPLETIONS_PATH = '/compatible-mode/v1/chat/completions';
@@ -13,6 +14,8 @@ export const COSYVOICE_SYNTHESIS_PATH = '/api/v1/services/audio/tts/SpeechSynthe
 export const ASR_TRANSCRIPTION_PATH = '/api/v1/services/audio/asr/transcription';
 
 export const MUSIC_GENERATION_PATH = '/api/v1/services/audio/music/generation';
+
+export const HAPPYSHRIMP_SYNTHESIS_PATH = '/api/v1/services/aigc/music-generation/music-synthesis';
 
 export const TASK_QUERY_PATH_PREFIX = '/api/v1/tasks/';
 

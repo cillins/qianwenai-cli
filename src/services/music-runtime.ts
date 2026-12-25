@@ -1,10 +1,15 @@
+// Modified for qianwenai-cli. Derived from QianWen CLI under Apache-2.0. See NOTICE.
 /** Composition seam for the music modality: builds a fully wired MusicService. */
 
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'fs';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { site, sourceUserAgent } from '../site.js';
 import { getConfigValueWithSource } from '../config/manager.js';
 import { DashScopeTransport } from '../api/providers/dashscope/transport.js';
 import { MusicClient } from '../api/providers/dashscope/music-client.js';
+import { TaskClient } from '../api/providers/dashscope/task-client.js';
+import { AsyncWaiter } from './async-waiter.js';
+import { TaskService } from './task-service.js';
 import { MappingRegistry } from '../api/providers/mapping-registry.js';
 import { RequestPayloadParser } from './request-payload-parser.js';
 import { LayerConflictDetector } from './layer-conflict-detector.js';
@@ -44,16 +49,17 @@ export function createMusicService(options: MusicRuntimeOptions = {}): MusicServ
     },
   });
 
-  const token = credentialResolver.resolve(options.apiKey).token;
-  const baseUrl = endpointResolver.resolve(options.endpoint, token);
-  const transport = new DashScopeTransport({
-    baseUrl,
-    token,
-    channel: site.sourceChannel,
-    commandType: 'music-generate',
-    userAgent: sourceUserAgent(),
-  });
-  const client = new MusicClient({ transport });
+  // Resolve credentials only after validating the selected model and its inputs.
+  function transport(defaultEndpoint: string): DashScopeTransport {
+    const token = credentialResolver.resolve(options.apiKey).token;
+    return new DashScopeTransport({
+      baseUrl: endpointResolver.resolve(options.endpoint, token, defaultEndpoint),
+      token,
+      channel: site.sourceChannel,
+      commandType: 'music-generate',
+      userAgent: sourceUserAgent(),
+    });
+  }
 
   const parser = new RequestPayloadParser({
     readFile: (path) => readFileSync(path, 'utf-8'),
@@ -75,7 +81,7 @@ export function createMusicService(options: MusicRuntimeOptions = {}): MusicServ
       if (!response.ok) {
         throw new CliError({
           code: 'NETWORK_ERROR',
-          message: `Failed to download audio (${response.status}): ${url}`,
+          message: `Failed to download audio (HTTP ${response.status}).`,
           exitCode: EXIT_CODES.NETWORK_ERROR,
         });
       }
@@ -99,7 +105,18 @@ export function createMusicService(options: MusicRuntimeOptions = {}): MusicServ
     modelResolver,
     registry,
     envelope: new InvocationEnvelope(),
-    client,
+    get client() {
+      return new MusicClient({ transport: transport(site.dashscopeEndpoint) });
+    },
+    get happyShrimp() {
+      const client = new TaskClient({ transport: transport(site.beijingEndpoint) });
+      const tasks = new TaskService({
+        client,
+        waiter: new AsyncWaiter({ sleep: (ms) => sleep(ms), now: Date.now }),
+        envelope: new InvocationEnvelope(),
+      });
+      return { client, tasks };
+    },
     downloader,
     guard,
     context: () => ({ site: site.key, account: API_KEY_ENV_NAME }),

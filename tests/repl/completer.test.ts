@@ -585,6 +585,38 @@ describe('tabCompleter', () => {
     },
   );
 
+  it('completes music models and audio formats independently of the CLI output format', () => {
+    expect(tabCompleter('music generate --model ')[0]).toEqual(['happyshrimp-2.0', 'fun-music-v1']);
+    expect(getGhostSuffix('music generate --model happy')).toBe('shrimp-2.0');
+    expect(tabCompleter('music generate song --audio-format ')[0]).toEqual(['mp3', 'wav']);
+    expect(tabCompleter('music generate song --audio-format wav --format ')[0]).toEqual([
+      'table',
+      'json',
+      'text',
+    ]);
+  });
+
+  it('repeats music references while hiding used options and their opposites', () => {
+    const [flags] = tabCompleter(
+      'music generate --title demo --ref-audio a --no-watermark --wait --',
+    );
+    expect(flags).toContain('--ref-audio');
+    expect(flags).toContain('--lyrics');
+    for (const flag of ['--title', '--watermark', '--no-watermark', '--wait', '--no-wait']) {
+      expect(flags).not.toContain(flag);
+    }
+  });
+
+  it('offers music files only on Tab, with @ prefixes for lyrics and request bodies', () => {
+    for (const arg of ['--ref-audio ', '--out ', '--lyrics @', '--request @']) {
+      const line = `music generate ${arg}package.j`;
+      expect(tabCompleter(line)[0]).toContain(arg.endsWith('@') ? '@package.json' : 'package.json');
+      expect(getGhostSuffix(line)).toBe('');
+    }
+    expect(tabCompleter('music generate --lyrics ')[0]).toEqual([]);
+    expect(tabCompleter('music generate --title ')[0]).toEqual([]);
+  });
+
   it('keeps last-frame input independent of saving a generated frame', () => {
     expect(tabCompleter('video generate --last-frame ref.jpg --')[0]).toContain(
       '--save-last-frame',

@@ -1,14 +1,17 @@
 // Modified for qianwenai-cli. Derived from QianWen CLI under Apache-2.0. See NOTICE.
 /**
- * Unit tests for MusicService — tier 0/1/3 assembly into a native synchronous
- * Fun-Music body, generation via MusicClient, audio download, and the
+ * Unit tests for MusicService — assembly of native HappyShrimp and
+ * Fun-Music bodies, asynchronous polling, streaming, audio download, and the
  * site-availability guard on the generate path.
  *
  * Real base collaborators are injected (parsing, conflict detection, resolver,
  * registry, envelope, guard); only the synthesis client and downloader are
  * substituted.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
 import {
   MusicService,
   DEFAULT_MUSIC_MODEL,
@@ -24,6 +27,10 @@ import { InvocationEnvelope } from '../../src/services/invocation-envelope.js';
 import { SiteAvailabilityGuard } from '../../src/services/site-availability.js';
 import type { MusicClient } from '../../src/api/providers/dashscope/music-client.js';
 import type { ImageDownloader } from '../../src/services/image-downloader.js';
+import { AsyncWaiter } from '../../src/services/async-waiter.js';
+import { TaskService } from '../../src/services/task-service.js';
+import { TaskClient } from '../../src/api/providers/dashscope/task-client.js';
+import type { DashScopeTransport } from '../../src/api/providers/dashscope/transport.js';
 import { CliError } from '../../src/utils/errors.js';
 
 const AUDIO_URL = 'https://mock-api.test.qianwenai.com/song.mp3';
@@ -114,6 +121,28 @@ function makeRegistry(): MappingRegistry {
   return registry;
 }
 
+function makeHappyShrimp(...responses: unknown[]) {
+  const request = vi.fn(async () => {
+    if (!responses.length) throw new Error('unexpected API call');
+    const next = responses.shift();
+    if (next instanceof Error) throw next;
+    return next;
+  });
+  const client = new TaskClient({ transport: { request } as unknown as DashScopeTransport });
+  let time = 0;
+  const tasks = new TaskService({
+    client,
+    envelope: new InvocationEnvelope(),
+    waiter: new AsyncWaiter({
+      sleep: async (ms) => {
+        time += ms;
+      },
+      now: () => time,
+    }),
+  });
+  return { client, tasks, request };
+}
+
 function makeDeps(overrides: Partial<MusicServiceDeps> = {}): MusicServiceDeps {
   return {
     parser: makeParser(),
@@ -121,6 +150,7 @@ function makeDeps(overrides: Partial<MusicServiceDeps> = {}): MusicServiceDeps {
     modelResolver: makeResolver(),
     registry: makeRegistry(),
     envelope: new InvocationEnvelope(),
+    happyShrimp: makeHappyShrimp(),
     client: makeStreamClient([
       { requestId: 'r-1', audioData: 'YWJj', finishReason: 'null' },
       { requestId: 'r-1', url: AUDIO_URL, finishReason: 'stop', usage: { duration: 30 } },
@@ -138,7 +168,7 @@ describe('MusicService.buildRequest — tier 0 / tier 1', () => {
 
     const { model, body } = await svc.buildRequest({ prompt: '轻快的钢琴曲' });
 
-    expect(model).toBe(DEFAULT_MUSIC_MODEL);
+    expect(model).toBe('happyshrimp-2.0');
     expect(body.model).toBe(DEFAULT_MUSIC_MODEL);
     expect(body.input).toEqual({ prompt: '轻快的钢琴曲' });
   });
@@ -199,11 +229,13 @@ describe('MusicService.extractUrls', () => {
   });
 });
 
-describe('MusicService.generate — SSE streaming (default)', () => {
+describe('MusicService.generate — Fun-Music SSE streaming', () => {
   it('raises the site-not-available error before building or requesting', async () => {
     const svc = new MusicService(makeDeps({ guard: makeGuard('other-site') }));
 
-    await expect(svc.generate({ prompt: 'x' })).rejects.toMatchObject({ exitCode: 4 });
+    await expect(svc.generate({ model: 'fun-music-v1', prompt: 'x' })).rejects.toMatchObject({
+      exitCode: 4,
+    });
   });
 
   it('streams over SSE and downloads the terminal audio url', async () => {
@@ -214,7 +246,7 @@ describe('MusicService.generate — SSE streaming (default)', () => {
     ]);
     const svc = new MusicService(makeDeps({ client, downloader }));
 
-    const envelope = await svc.generate({ prompt: 'x' });
+    const envelope = await svc.generate({ model: 'fun-music-v1', prompt: 'x' });
 
     expect(generateStream).toHaveBeenCalledTimes(1);
     expect(generate).not.toHaveBeenCalled();
@@ -233,7 +265,7 @@ describe('MusicService.generate — SSE streaming (default)', () => {
     ]);
     const svc = new MusicService(makeDeps({ client, downloader }));
 
-    const envelope = await svc.generate({ prompt: 'x' });
+    const envelope = await svc.generate({ model: 'fun-music-v1', prompt: 'x' });
 
     expect(download).not.toHaveBeenCalled();
     expect(writeBytes).toHaveBeenCalledTimes(1);
@@ -247,7 +279,7 @@ describe('MusicService.generate — SSE streaming (default)', () => {
     const { downloader, download } = makeDownloader();
     const svc = new MusicService(makeDeps({ downloader }));
 
-    const envelope = await svc.generate({ prompt: 'x', download: false });
+    const envelope = await svc.generate({ model: 'fun-music-v1', prompt: 'x', download: false });
 
     expect(download).not.toHaveBeenCalled();
     const audio = (envelope.data as Record<string, unknown>).audio as Record<string, unknown>;
@@ -259,7 +291,7 @@ describe('MusicService.generate — SSE streaming (default)', () => {
     const { downloader, download } = makeDownloader();
     const svc = new MusicService(makeDeps({ downloader }));
 
-    await svc.generate({ prompt: 'x', out: 'travel.mp3' });
+    await svc.generate({ model: 'fun-music-v1', prompt: 'x', out: 'travel.mp3' });
 
     expect(download.mock.calls[0]![2]).toBe('travel.mp3');
   });
@@ -274,7 +306,7 @@ describe('MusicService.generate — SSE streaming (default)', () => {
     const { downloader, download, writeBytes } = makeDownloaderWithBytes();
     const svc = new MusicService(makeDeps({ client, downloader }));
 
-    await expect(svc.generate({ prompt: 'x' })).rejects.toMatchObject({
+    await expect(svc.generate({ model: 'fun-music-v1', prompt: 'x' })).rejects.toMatchObject({
       code: 'UPSTREAM_ERROR',
       exitCode: 1,
       message: expect.stringContaining('audio'),
@@ -288,7 +320,9 @@ describe('MusicService.generate — SSE streaming (default)', () => {
     const { downloader, writeBytes } = makeDownloaderWithBytes();
     const svc = new MusicService(makeDeps({ client, downloader }));
 
-    await expect(svc.generate({ prompt: 'x', download: false })).rejects.toMatchObject({
+    await expect(
+      svc.generate({ model: 'fun-music-v1', prompt: 'x', download: false }),
+    ).rejects.toMatchObject({
       code: 'UPSTREAM_ERROR',
     });
     expect(writeBytes).not.toHaveBeenCalled();
@@ -307,7 +341,7 @@ describe('MusicService.generate — SSE streaming (default)', () => {
     const client = { generateStream, generate: vi.fn() } as unknown as MusicClient;
     const svc = new MusicService(makeDeps({ client }));
 
-    await expect(svc.generate({ prompt: 'x' })).rejects.toMatchObject({
+    await expect(svc.generate({ model: 'fun-music-v1', prompt: 'x' })).rejects.toMatchObject({
       code: 'NETWORK_ERROR',
       hint: expect.stringContaining('--timeout'),
     });
@@ -317,11 +351,11 @@ describe('MusicService.generate — SSE streaming (default)', () => {
     const { client, generateStream } = makeStreamClient([{ url: AUDIO_URL, finishReason: 'stop' }]);
     const svc = new MusicService(makeDeps({ client }));
 
-    await svc.generate({ prompt: 'x' });
+    await svc.generate({ model: 'fun-music-v1', prompt: 'x' });
     expect(generateStream.mock.calls[0]![2]).toBe(DEFAULT_MUSIC_TIMEOUT_MS);
 
     generateStream.mockClear();
-    await svc.generate({ prompt: 'x', timeoutMs: 123456 });
+    await svc.generate({ model: 'fun-music-v1', prompt: 'x', timeoutMs: 123456 });
     expect(generateStream.mock.calls[0]![2]).toBe(123456);
   });
 });
@@ -332,7 +366,9 @@ describe('MusicService.generate — blocking (--no-stream)', () => {
     const { downloader, download } = makeDownloader();
     const svc = new MusicService(makeDeps({ client, downloader }));
 
-    await expect(svc.generate({ prompt: 'x', stream: false })).rejects.toMatchObject({
+    await expect(
+      svc.generate({ model: 'fun-music-v1', prompt: 'x', stream: false }),
+    ).rejects.toMatchObject({
       code: 'UPSTREAM_ERROR',
       exitCode: 1,
       message: expect.stringContaining('audio'),
@@ -347,11 +383,11 @@ describe('MusicService.generate — blocking (--no-stream)', () => {
     });
     const svc = new MusicService(makeDeps({ client }));
 
-    await svc.generate({ prompt: 'x', stream: false });
+    await svc.generate({ model: 'fun-music-v1', prompt: 'x', stream: false });
     expect(generate.mock.calls[0]![2]).toBe(DEFAULT_MUSIC_TIMEOUT_MS);
 
     generate.mockClear();
-    await svc.generate({ prompt: 'x', stream: false, timeoutMs: 123456 });
+    await svc.generate({ model: 'fun-music-v1', prompt: 'x', stream: false, timeoutMs: 123456 });
     expect(generate.mock.calls[0]![2]).toBe(123456);
   });
 
@@ -363,11 +399,234 @@ describe('MusicService.generate — blocking (--no-stream)', () => {
     });
     const svc = new MusicService(makeDeps({ client, downloader }));
 
-    const envelope = await svc.generate({ prompt: 'x', stream: false });
+    const envelope = await svc.generate({ model: 'fun-music-v1', prompt: 'x', stream: false });
 
     expect(download).toHaveBeenCalledTimes(1);
     const audio = (envelope.data as Record<string, unknown>).audio as Record<string, unknown>;
     expect(audio.url).toBe(AUDIO_URL);
     expect(audio.path).toBe('downloads/music-0.mp3');
+  });
+});
+
+describe('HappyShrimp requests', () => {
+  it('omits optional defaults and merges disjoint native and CLI fields', async () => {
+    const svc = new MusicService(makeDeps());
+    const plain = await svc.buildRequest({ prompt: '10 秒纯音乐，无人声' });
+    expect(plain.body).toEqual({
+      model: 'happyshrimp-2.0',
+      input: { prompt: '10 秒纯音乐，无人声' },
+    });
+    const ref = { url: 'https://example.org/song.mp3', tags: ['人声'], start_ms: 0, end_ms: 12000 };
+    const { body } = await svc.buildRequest({
+      request: JSON.stringify({
+        input: { prompt: '把音频1的副歌改成轻唱' },
+        parameters: { future: true },
+      }),
+      refAudio: [JSON.stringify(ref), 'https://example.org/other.wav'],
+      title: '归途',
+      lyrics: '[Chorus]\n一线微光',
+      watermark: false,
+    });
+    expect(body).toEqual({
+      model: 'happyshrimp-2.0',
+      input: {
+        prompt: '把音频1的副歌改成轻唱',
+        title: '归途',
+        lyrics: '[Chorus]\n一线微光',
+        ref_audios: [ref, { url: 'https://example.org/other.wav' }],
+      },
+      parameters: { future: true, enable_aigc_watermark: false },
+    });
+  });
+
+  it('accepts Unicode limits, native refs and literal @ lyrics from JSON', async () => {
+    const svc = new MusicService(makeDeps());
+    const input = {
+      prompt: '🎼'.repeat(5000),
+      title: '🎵'.repeat(50),
+      lyrics: '@not-a-file',
+      ref_audios: [{ url: 'https://example.org/music' }],
+    };
+    const { body } = await svc.buildRequest({
+      request: JSON.stringify({ input }),
+      watermark: true,
+    });
+    expect(body.input).toEqual(input);
+    expect(body.parameters).toEqual({ enable_aigc_watermark: true });
+  });
+
+  it.each([
+    { prompt: '  ' },
+    { prompt: 'a'.repeat(5001) },
+    { title: '🎵'.repeat(51) },
+    { lyrics: 'a'.repeat(5001) },
+    { lyrics: '@__missing_music_file.txt' },
+    { stream: false },
+    { audioFormat: 'ogg' },
+    { out: 'song.mp3', audioFormat: 'wav' },
+    { out: 'song.flac' },
+    { model: 'fun-music-v1', wait: false },
+    { model: 'fun-music-v1', watermark: false },
+    { model: 'fun-music-v1', refAudio: ['x'] },
+    { model: 'happyshrimp-1.0' },
+    { request: '{"input":{"is_instrumental":true}}' },
+    { request: '{"input":[]}' },
+    { request: '{"parameters":null}' },
+    { request: '{"parameters":{"enable_aigc_watermark":"true"}}' },
+    { request: '{"input":{"ref_audios":[{"url":"secret.wav"}]}}' },
+    { prompt: undefined, request: '{"input":{"title":"song"}}' },
+  ])('rejects invalid combinations before submitting (%#)', async (invalid) => {
+    const happyShrimp = makeHappyShrimp();
+    const svc = new MusicService(makeDeps({ happyShrimp }));
+    await expect(svc.generate({ prompt: 'a', ...invalid })).rejects.toMatchObject({ exitCode: 4 });
+    expect(happyShrimp.request).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { title: 'x', request: '{"input":{"title":"old"}}' },
+    { lyrics: '@unused.txt', request: '{"input":{"lyrics":"old"}}' },
+    { refAudio: ['unused.wav'], request: '{"input":{"ref_audios":[]}}' },
+    { watermark: false, request: '{"parameters":{"enable_aigc_watermark":true}}' },
+  ])('rejects duplicate flag and native fields (%#)', async (input) => {
+    const svc = new MusicService(makeDeps());
+    await expect(svc.buildRequest({ prompt: 'a', ...input })).rejects.toMatchObject({
+      code: 'PARAM_LAYER_CONFLICT',
+    });
+  });
+});
+
+describe('HappyShrimp submission, polling and recovery', () => {
+  const task = { task_id: 'song-id' };
+  const pending = { output: { ...task, task_status: 'PENDING' } };
+  const running = { output: { task_status: 'RUNNING' } };
+  const song = {
+    ...task,
+    task_status: 'SUCCEEDED',
+    audio_url: AUDIO_URL,
+    raw_audio_url: 'https://example.org/wav',
+    title: '小路',
+    lyrics: '回家的路',
+    timed_lyrics: [{ text: '回家的路', start_ms: 0, end_ms: 3000 }],
+  };
+  const usage = { song_count: 1 };
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'qianwen-song-'));
+  });
+  afterEach(() => rmSync(dir, { force: true, recursive: true }));
+
+  it('protects the reference file before creating a paid task, including inferred extensions', async () => {
+    const bytes = Buffer.alloc(320 * 1024);
+    bytes.write('ID3');
+    const ref = join(dir, 'demo.mp3');
+    writeFileSync(ref, bytes);
+    const happyShrimp = makeHappyShrimp();
+    const svc = new MusicService(makeDeps({ happyShrimp }));
+    await expect(
+      svc.generate({
+        prompt: '改编',
+        refAudio: [JSON.stringify({ url: ref })],
+        out: join(dir, 'demo'),
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    expect(happyShrimp.request).not.toHaveBeenCalled();
+    expect(readFileSync(ref)).toEqual(bytes);
+  });
+
+  const complete = { request_id: 'req', output: song, usage };
+
+  it('submits once via Async, polls the task and selects WAV by extension', async () => {
+    const happyShrimp = makeHappyShrimp(pending, running, complete);
+    const { downloader } = makeDownloader();
+    const svc = new MusicService(makeDeps({ happyShrimp, downloader }));
+    const onSubmitted = vi.fn();
+    const out = join(dir, 'song.wav');
+    const result = await svc.generate({ prompt: '民谣', out, onSubmitted });
+    expect(onSubmitted).toHaveBeenCalledExactlyOnceWith('song-id');
+    expect(onSubmitted.mock.invocationCallOrder[0]).toBeLessThan(
+      happyShrimp.request.mock.invocationCallOrder[1],
+    );
+    expect(readFileSync(out)).toEqual(Buffer.from([1]));
+    expect(happyShrimp.request).toHaveBeenCalledTimes(3);
+    expect(happyShrimp.request).toHaveBeenNthCalledWith(1, {
+      path: '/api/v1/services/aigc/music-generation/music-synthesis',
+      method: 'POST',
+      headers: { 'X-DashScope-Async': 'enable' },
+      body: { model: 'happyshrimp-2.0', input: { prompt: '民谣' } },
+    });
+    for (const n of [2, 3])
+      expect(happyShrimp.request).toHaveBeenNthCalledWith(n, {
+        path: '/api/v1/tasks/song-id',
+        method: 'GET',
+      });
+    expect(downloader.fetchBytes).toHaveBeenCalledExactlyOnceWith(song.raw_audio_url);
+    expect(result.meta).toEqual({ model: 'happyshrimp-2.0', request_id: 'req', usage });
+    expect(result.data).toMatchObject({
+      ...song,
+      audio: { format: 'wav', url: song.raw_audio_url },
+    });
+  });
+
+  it('defaults to MP3 for instrumental results with no lyrics', async () => {
+    const happyShrimp = makeHappyShrimp(pending, {
+      output: { task_status: 'SUCCEEDED', audio_url: AUDIO_URL },
+    });
+    const { downloader } = makeDownloader();
+    const result = await new MusicService(makeDeps({ happyShrimp, downloader })).generate({
+      prompt: '纯音乐',
+      out: dir,
+    });
+    expect(downloader.fetchBytes).toHaveBeenCalledExactlyOnceWith(AUDIO_URL);
+    expect(result.data).toMatchObject({
+      task_id: 'song-id',
+      audio: { format: 'mp3', url: AUDIO_URL, path: join(dir, 'music-song-id.mp3') },
+    });
+    expect(result.data).not.toHaveProperty('lyrics');
+  });
+
+  it.each([true, false])(
+    'returns a reusable ID on timeout or --no-wait (wait=%s)',
+    async (wait) => {
+      const happyShrimp = makeHappyShrimp(pending, running);
+      const { downloader } = makeDownloader();
+      const result = await new MusicService(makeDeps({ happyShrimp, downloader })).generate({
+        prompt: 'x',
+        wait,
+        timeoutMs: 1,
+        audioFormat: 'wav',
+      });
+      expect(happyShrimp.request).toHaveBeenCalledTimes(wait ? 2 : 1);
+      expect(result.data).toMatchObject({
+        ...task,
+        task_status: wait ? 'RUNNING' : 'PENDING',
+        hint: expect.stringContaining('task get song-id --out song.wav'),
+      });
+      expect(downloader.fetchBytes).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [{ output: { task_status: 'FAILED', code: 'Rejected', message: 'Failure' } }, 'Rejected'],
+    [{ output: { task_status: 'CANCELED' } }, 'TASK_FAILED'],
+    [{ output: { task_status: 'UNKNOWN' } }, 'TASK_UNKNOWN'],
+    [{ output: { task_status: 'SUCCEEDED' } }, 'MUSIC_AUDIO_UNAVAILABLE'],
+    [
+      new CliError({ code: 'NETWORK_ERROR', message: 'Network failed', exitCode: 3 }),
+      'NETWORK_ERROR',
+    ],
+  ])('preserves ID on a failed job or poll (%#)', async (response, code) => {
+    const happyShrimp = makeHappyShrimp(pending, response);
+    await expect(
+      new MusicService(makeDeps({ happyShrimp })).generate({ prompt: 'x' }),
+    ).rejects.toMatchObject({ code, hint: expect.stringContaining('task get song-id') });
+    expect(happyShrimp.request).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects a submission without a task ID and never resubmits', async () => {
+    const happyShrimp = makeHappyShrimp({ output: { task_status: 'PENDING' } });
+    await expect(
+      new MusicService(makeDeps({ happyShrimp })).generate({ prompt: 'x', wait: false }),
+    ).rejects.toMatchObject({ code: 'UPSTREAM_ERROR' });
+    expect(happyShrimp.request).toHaveBeenCalledTimes(1);
   });
 });

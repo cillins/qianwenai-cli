@@ -1,3 +1,4 @@
+// Modified for qianwenai-cli. Derived from QianWen CLI under Apache-2.0. See NOTICE.
 /** Async task boundary over the shared inference transport: submit, query, and normalize. */
 
 import type { DashScopeTransport } from './transport.js';
@@ -11,7 +12,19 @@ export interface TaskClientDeps {
   transport: DashScopeTransport;
 }
 
-const TERMINAL_FAILURE = new Set(['FAILED', 'CANCELED']);
+// An explicit UNKNOWN means the task no longer exists. Missing or newly
+// introduced status values continue to use the non-terminal fallback below.
+const TERMINAL_FAILURE = new Set(['FAILED', 'CANCELED', 'UNKNOWN']);
+
+export function isMusicUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^https?:\/\//i.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return Boolean(url.hostname) && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : undefined;
@@ -95,6 +108,6 @@ export class TaskClient {
       return [transcriptionUrl];
     }
 
-    return [];
+    return [output.audio_url, output.raw_audio_url].filter(isMusicUrl);
   }
 }

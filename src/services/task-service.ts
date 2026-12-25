@@ -4,7 +4,7 @@
 import { CliError } from '../utils/errors.js';
 import { EXIT_CODES } from '../utils/exit-codes.js';
 import { AsyncWaiter, type PollResult } from './async-waiter.js';
-import { TaskClient } from '../api/providers/dashscope/task-client.js';
+import { TaskClient, isMusicUrl } from '../api/providers/dashscope/task-client.js';
 import type { InvocationEnvelope } from './invocation-envelope.js';
 import type { SuccessEnvelope } from '../types/invocation-params.js';
 import type { TranscriptFetcher } from './transcript.js';
@@ -72,6 +72,9 @@ export class TaskService {
     if (downloader === undefined) return envelope;
     if (envelope.data.task_status !== 'SUCCEEDED') return envelope;
     const type = typeof envelope.data.type === 'string' ? envelope.data.type : undefined;
+    // The two HappyShrimp URLs represent one song. Querying alone returns both
+    // links; an explicit destination requests just one of the formats.
+    if (type === 'music' && out === undefined) return envelope;
     if (!downloader.supports(type)) return envelope;
     const artifacts = await downloader.download(envelope.data, out);
     if (artifacts.length === 0) return envelope;
@@ -201,8 +204,13 @@ function extractFailure(upstream: Record<string, unknown>): {
       ? (upstream.output as Record<string, unknown>)
       : undefined;
   const result: { code?: string; message?: string } = {};
-  const code = output?.code ?? upstream.code;
-  const message = output?.message ?? upstream.message;
+  const status = output?.task_status ?? upstream.task_status;
+  const expired = typeof status === 'string' && status.toUpperCase() === 'UNKNOWN';
+  const code = output?.code ?? upstream.code ?? (expired ? 'TASK_UNKNOWN' : undefined);
+  const message =
+    output?.message ??
+    upstream.message ??
+    (expired ? '任务不存在或已过期，请核对任务 ID 和提交时使用的 API Key。' : undefined);
   if (typeof code === 'string' && code.length > 0) result.code = code;
   if (typeof message === 'string' && message.length > 0) result.message = message;
   return result;
@@ -225,12 +233,14 @@ function extractUsage(upstream: Record<string, unknown>): Record<string, unknown
 /**
  * Best-effort task classification from the normalized result URLs.
  *
- * Prefer the explicit video field for signed or extensionless URLs, then
+ * Prefer explicit video and music fields for signed or extensionless URLs, then
  * fall back to known file extensions for generic result lists.
  */
 function inferTaskType(data: Record<string, unknown>): string | undefined {
   const video = isRecord(data.output) ? data.output.video_url : undefined;
   if (typeof video === 'string' && video.trim()) return 'video';
+  if (isRecord(data.output) && ('audio_url' in data.output || 'raw_audio_url' in data.output))
+    return 'music';
   const urls = Array.isArray(data.urls)
     ? data.urls.filter((u): u is string => typeof u === 'string')
     : [];
@@ -345,6 +355,23 @@ export function finalizeTaskEnvelope(
   }
 
   const url = urls[0];
+  if (type === 'music' && isRecord(src.output)) {
+    const { audio_url, raw_audio_url, title, lyrics, timed_lyrics } = src.output;
+    if (isMusicUrl(audio_url)) data.audio_url = audio_url;
+    if (isMusicUrl(raw_audio_url)) data.raw_audio_url = raw_audio_url;
+    if (!data.audio_url && !data.raw_audio_url) {
+      throw new CliError({
+        code: 'MUSIC_AUDIO_UNAVAILABLE',
+        message: `音乐任务 ${data.task_id ?? ''} 已完成，但没有可用的音频下载链接。`,
+        exitCode: EXIT_CODES.GENERAL_ERROR,
+      });
+    }
+    if (typeof title === 'string') data.title = title;
+    if (typeof lyrics === 'string') data.lyrics = lyrics;
+    if (Array.isArray(timed_lyrics)) data.timed_lyrics = timed_lyrics;
+    const expiresIn = expiresInFromUrl(url);
+    if (expiresIn !== undefined) data.expires_in = expiresIn;
+  }
   if (type === 'video' && isRecord(src.output)) {
     const frame = src.output.last_frame_url;
     if (typeof frame === 'string' && frame.trim()) data.last_frame_url = frame.trim();

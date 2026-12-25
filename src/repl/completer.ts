@@ -27,6 +27,7 @@ import chalk from 'chalk';
 import { site } from '../site.js';
 import { IMAGE_MODELS, IMAGE_SIZES } from '../services/image-capabilities.js';
 import { INIT_AGENTS } from '../services/init-target.js';
+import { MUSIC_MODELS } from '../services/music-models.js';
 import {
   VIDEO_DYNAMIC_RANGES,
   VIDEO_MODELS,
@@ -121,10 +122,19 @@ export const SUBCOMMANDS: Record<string, string[]> = {
   'yunqi list': ['forums', 'exhibitors', 'subscriptions', 'summaries'],
 };
 
-/** Video switches and the descriptions of their positive and negative forms. */
+/** Switches and the descriptions of their positive and negative forms. */
+const waitSwitch = [
+  'wait',
+  'Wait for the task to complete',
+  'Return the task id immediately',
+] as const;
 export const VIDEO_SWITCHES = [
   ...videoSwitchOptions.map(([, name, on, off]) => [name, on, off] as const),
-  ['wait', 'Wait for the task to complete', 'Return the task id immediately'],
+  waitSwitch,
+] as const;
+export const MUSIC_SWITCHES = [
+  ['watermark', 'Enable the audible AI watermark', 'Disable the audible AI watermark'],
+  waitSwitch,
 ] as const;
 
 /** Available flags per "cmd subcmd". */
@@ -200,6 +210,11 @@ export const COMMAND_FLAGS: Record<string, string[]> = {
   ],
   'music generate': [
     '--model',
+    '--lyrics',
+    '--title',
+    '--ref-audio',
+    '--audio-format',
+    ...MUSIC_SWITCHES.flatMap(([name]) => [`--${name}`, `--no-${name}`]),
     '--out',
     '--timeout',
     '--no-stream',
@@ -426,6 +441,7 @@ export const COMMAND_FLAG_VALUES: Record<string, Record<string, string[]>> = {
     '--model': [...IMAGE_MODELS, ...VIDEO_MODELS].map((m) => m.id),
   },
   'image generate': { '--size': [...IMAGE_SIZES], '--model': IMAGE_MODELS.map((m) => m.id) },
+  'music generate': { '--model': [...MUSIC_MODELS], '--audio-format': ['mp3', 'wav'] },
   'video generate': {
     '--mode': [...VIDEO_MODES],
     '--resolution': [...VIDEO_RESOLUTIONS],
@@ -559,6 +575,7 @@ function completeLine(line: string, includePaths: boolean): [string[], string] {
   }
   if (
     (acceptsFiles && previous === '--file') ||
+    (key === 'music generate' && (previous === '--ref-audio' || previous === '--out')) ||
     ((key === 'video generate' || key === 'task get') &&
       (previous === '--out' || previous === '--save-last-frame'))
   ) {
@@ -568,6 +585,19 @@ function completeLine(line: string, includePaths: boolean): [string[], string] {
   if (acceptsFiles && previous === '--file-id') return [[], partial];
   const values = getFlagValues(key, previous);
   if (values) return [fuzzyFilter(values, partial), partial];
+  if (
+    key === 'music generate' &&
+    ['--lyrics', '--request', '--title', '--timeout', '--api-key'].includes(previous)
+  ) {
+    if (
+      includePaths &&
+      partial.startsWith('@') &&
+      (previous === '--lyrics' || previous === '--request')
+    ) {
+      return [filePaths(partial.slice(1)).map((path) => '@' + path), partial];
+    }
+    return [[], partial];
+  }
   if (first === 'rag' && flags.includes(previous) && !ragSwitches.has(previous)) {
     if (previous === '--request' && includePaths && partial.startsWith('@')) {
       return [filePaths(partial.slice(1)).map((path) => '@' + path), partial];
@@ -665,9 +695,10 @@ function completeLine(line: string, includePaths: boolean): [string[], string] {
       }
     }
   }
-  if (key === 'video generate') {
-    for (const flag of REPEATABLE_VIDEO_FLAGS) used.delete(flag);
-    for (const [name] of VIDEO_SWITCHES) {
+  if (key === 'video generate' || key === 'music generate') {
+    const video = key === 'video generate';
+    for (const flag of video ? REPEATABLE_VIDEO_FLAGS : ['--ref-audio']) used.delete(flag);
+    for (const [name] of video ? VIDEO_SWITCHES : MUSIC_SWITCHES) {
       if (used.has(`--${name}`)) used.add(`--no-${name}`);
       if (used.has(`--no-${name}`)) used.add(`--${name}`);
     }

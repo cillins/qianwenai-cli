@@ -10,6 +10,7 @@ let ragRequests = 0;
 const ragUpload = 'https://mock.oss-cn-beijing.aliyuncs.com/guide?Signature=offline';
 let ragUploaded = false;
 let memorySubmitted = false;
+let musicSubmitted = false;
 const localFetch = globalThis.fetch;
 
 globalThis.fetch = async (url, opts) => {
@@ -26,6 +27,15 @@ globalThis.fetch = async (url, opts) => {
     return new Response(null, { status: 204 });
   }
   if (String(url) === 'https://mock.test/image.png') return new Response('test result');
+  if (
+    String(url) === 'https://mock.test/song.wav' ||
+    String(url) === 'https://mock.test/song.mp3'
+  ) {
+    const format = process.argv.includes('music') ? 'wav' : 'mp3';
+    assert.equal(String(url), `https://mock.test/song.${format}`);
+    assert.equal(new Headers(opts?.headers).has('Authorization'), false);
+    return new Response(`${format} result`);
+  }
   if (String(url) === 'https://mock.test/video.mp4') {
     if (process.argv.includes('generate') || process.argv.includes('--save-last-frame')) {
       assert.ok(process.argv.includes('--out'), 'Unexpected video download');
@@ -56,7 +66,44 @@ globalThis.fetch = async (url, opts) => {
     assert.equal(headers.has('X-DashScope-OssResourceResolve'), false);
   }
   assert.equal(headers.get('Authorization'), `Bearer ${expectedKey}`);
-  if (endpoint.origin === 'https://cn-beijing.maas.qianwenaiapi.com') {
+  if (endpoint.pathname === '/api/v1/services/aigc/music-generation/music-synthesis') {
+    assert.equal(endpoint.origin, 'https://cn-beijing.maas.qianwenaiapi.com');
+    assert.equal(opts.method, 'POST');
+    assert.equal(headers.get('X-DashScope-Async'), 'enable');
+    assert.equal(headers.has('X-DashScope-SSE'), false);
+    assert.equal(musicSubmitted, false, 'Unexpected repeated music submission');
+    const { model, input, parameters } = JSON.parse(opts.body);
+    assert.equal(model, 'happyshrimp-2.0');
+    assert.equal(input.prompt, '参考音频1，改编为民谣');
+    assert.equal(input.lyrics, readFileSync('lyrics.txt', 'utf8'));
+    assert.equal(input.ref_audios.length, 1);
+    const expectedAudio = 'data:audio/mpeg;base64,' + readFileSync('demo.mp3', 'base64');
+    assert.ok(input.ref_audios[0].url === expectedAudio, 'Expected inline MP3 reference');
+    assert.deepEqual(parameters, { enable_aigc_watermark: false });
+    musicSubmitted = true;
+    return Response.json({ output: { task_id: 'music-1', task_status: 'PENDING' } });
+  }
+  if (endpoint.pathname === '/api/v1/tasks/music-1') {
+    assert.ok(!process.argv.includes('--no-wait'), 'Unexpected music task poll');
+    assert.equal(opts.method, 'GET');
+    assert.equal(musicSubmitted, process.argv.includes('music'));
+    assert.equal(endpoint.origin, 'https://cn-beijing.maas.qianwenaiapi.com');
+    return Response.json({
+      output: {
+        task_id: 'music-1',
+        task_status: 'SUCCEEDED',
+        audio_url: 'https://mock.test/song.mp3',
+        raw_audio_url: 'https://mock.test/song.wav',
+        title: '海岸',
+        lyrics: readFileSync('lyrics.txt', 'utf8'),
+        timed_lyrics: [{ text: '沿着海岸走', start_ms: 0, end_ms: 3400 }],
+      },
+    });
+  }
+  if (
+    endpoint.origin === 'https://cn-beijing.maas.qianwenaiapi.com' &&
+    endpoint.pathname.startsWith('/api/v1/agentstudio/')
+  ) {
     assert.equal(opts.redirect, 'error');
     const base = '/api/v1/agentstudio';
     switch (opts.method + ' ' + endpoint.pathname) {

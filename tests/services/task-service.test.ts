@@ -10,6 +10,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { TaskService, type TaskServiceDeps } from '../../src/services/task-service.js';
 import { AsyncWaiter } from '../../src/services/async-waiter.js';
 import { InvocationEnvelope } from '../../src/services/invocation-envelope.js';
+import { musicFileFormat } from '../../src/services/music-output.js';
 import { TaskClient } from '../../src/api/providers/dashscope/task-client.js';
 import type { DashScopeTransport } from '../../src/api/providers/dashscope/transport.js';
 import { TranscriptFetcher } from '../../src/services/transcript.js';
@@ -53,6 +54,56 @@ function makeDeps(overrides: Partial<TaskServiceDeps> = {}): TaskServiceDeps {
 }
 
 describe('TaskService.get', () => {
+  it('does not report a successful music result when both URLs are unusable', async () => {
+    const { client } = realClient([
+      { output: { task_status: 'SUCCEEDED', audio_url: 'file:///a.mp3', raw_audio_url: '' } },
+    ]);
+    const service = new TaskService(makeDeps({ client }));
+    await expect(service.get('song-0')).rejects.toMatchObject({
+      code: 'MUSIC_AUDIO_UNAVAILABLE',
+      message: expect.stringContaining('song-0'),
+    });
+  });
+
+  it('returns both HappyShrimp formats, title, timed lyrics and usage without an implicit download', async () => {
+    const output = {
+      task_id: 'song-1',
+      task_status: 'SUCCEEDED',
+      title: '晨光',
+      lyrics: '[Verse]\n清晨',
+      timed_lyrics: [
+        { text: '清晨', start_ms: 1200, end_ms: 5500, confidence: 0.93, estimated: false },
+      ],
+      audio_url: 'https://media.example/one?sig=1',
+      raw_audio_url: 'https://media.example/two?sig=2',
+    };
+    const usage = { song_count: 1, ref_audio_count: 0, output_audio_duration: 152.4 };
+    const { client } = realClient([{ output, usage }]);
+    const download = vi.fn();
+    const service = new TaskService(
+      makeDeps({ client, assetDownloader: { supports: () => true, download } }),
+    );
+    const result = await service.get('song-1');
+    expect(result.data).toEqual({ ...output, type: 'music' });
+    expect(result.meta.usage).toEqual(usage);
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  it('keeps a missing or unsafe MP3 link distinct from a valid instrumental WAV', async () => {
+    const raw_audio_url = 'https://media.example/wav';
+    const { client } = realClient([
+      { output: { task_status: 'SUCCEEDED', audio_url: 'file:///local.mp3', raw_audio_url } },
+    ]);
+    const service = new TaskService(makeDeps({ client }));
+    const result = await service.get('song-2');
+    expect(result.data).toEqual({
+      type: 'music',
+      task_id: 'song-2',
+      task_status: 'SUCCEEDED',
+      raw_audio_url,
+    });
+  });
+
   it('queries the client once and normalizes the status into data', async () => {
     const { client, request } = realClient([
       {
@@ -496,6 +547,24 @@ describe('TaskService.waitForTask', () => {
     expect((env.data as { task_status: string }).task_status).toBe('FAILED');
   });
 
+  it('stops polling an explicitly UNKNOWN task and explains how the id may have expired', async () => {
+    const { client, request } = realClient([{ output: { task_status: 'UNKNOWN' } }]);
+    const service = new TaskService(makeDeps({ client }));
+    const result = await service.waitForTaskDetailed(submitted, {
+      wait: true,
+      timeoutMs: 60_000,
+      pollIntervalMs: 2000,
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(result.completed).toBe(true);
+    expect(result.envelope.data).toMatchObject({
+      task_status: 'FAILED',
+      task_id: 'job-1',
+      code: 'TASK_UNKNOWN',
+    });
+    expect(() => service.assertNotFailed(result.envelope)).toThrow(/过期/);
+  });
+
   it('returns the last running state without throwing when the wait times out', async () => {
     const running = { output: { task_id: 'job-1', task_status: 'RUNNING' } };
     const { client } = realClient([running, running, running, running, running]);
@@ -509,6 +578,23 @@ describe('TaskService.waitForTask', () => {
 
     expect((env.data as { task_status: string }).task_status).toBe('RUNNING');
     expect((env.data as { task_id: string }).task_id).toBe('job-1');
+  });
+});
+
+describe('musicFileFormat', () => {
+  it('respects an explicit selection for directories and extensionless paths', () => {
+    expect(musicFileFormat()).toBe('mp3');
+    expect(musicFileFormat(undefined, 'wav')).toBe('wav');
+    expect(musicFileFormat('album.mp3/', 'wav')).toBe('wav');
+    expect(musicFileFormat('chorus', 'wav')).toBe('wav');
+    expect(musicFileFormat('chorus.WAV')).toBe('wav');
+  });
+
+  it('rejects conflicting or unsupported formats and remote destinations', () => {
+    expect(() => musicFileFormat('song.wav', 'mp3')).toThrow(/--audio-format/);
+    expect(() => musicFileFormat('song', 'aac')).toThrow(/--audio-format/);
+    expect(() => musicFileFormat('song.flac')).toThrow(/--out/);
+    expect(() => musicFileFormat('https://host/song.wav')).toThrow(/--out/);
   });
 });
 

@@ -1,3 +1,4 @@
+// Modified for qianwenai-cli. Derived from QianWen CLI under Apache-2.0. See NOTICE.
 /** Composition seam for the async task modality: builds a fully wired TaskService. */
 
 import { setTimeout as sleepFor } from 'timers/promises';
@@ -11,6 +12,12 @@ import { InvocationEnvelope } from './invocation-envelope.js';
 import { InvocationCredentialResolver } from './invocation-credential-resolver.js';
 import { EndpointResolver } from './endpoint-resolver.js';
 import { TaskService, videoFileExtension, type TaskAssetDownloader } from './task-service.js';
+import {
+  downloadMusic,
+  musicFileFormat,
+  musicAudioUrl,
+  preflightMusicOutput,
+} from './music-output.js';
 import { TranscriptFetcher } from './transcript.js';
 import { ImageDownloader } from './image-downloader.js';
 import { extractModel3dAssets } from './model3d-service.js';
@@ -40,7 +47,7 @@ export function createTaskService(options: TaskRuntimeOptions = {}): TaskService
   });
 
   const token = credentialResolver.resolve(options.apiKey).token;
-  const baseUrl = endpointResolver.resolve(options.endpoint, token);
+  const baseUrl = endpointResolver.resolve(options.endpoint, token, site.beijingEndpoint);
   const transport = new DashScopeTransport({
     baseUrl,
     token,
@@ -104,11 +111,19 @@ function createTaskAssetDownloader(): TaskAssetDownloader | undefined {
   });
 
   return {
-    supports: (type) => type === 'model3d' || (type !== undefined && type in MEDIA_EXTENSIONS),
+    supports: (type) =>
+      type === 'music' || type === 'model3d' || (type !== undefined && type in MEDIA_EXTENSIONS),
     downloadLastFrame: (url, path) => downloader.download(url, 0, path, 'jpg'),
     download: async (data, out) => {
       const type = typeof data.type === 'string' ? data.type : undefined;
       const artifacts: Array<{ type: string; url: string; path: string }> = [];
+      if (type === 'music') {
+        const format = musicFileFormat(out);
+        const url = musicAudioUrl(data, format);
+        preflightMusicOutput(out, format);
+        const path = await downloadMusic(downloader, url, String(data.task_id), out, format);
+        return [{ type, url, path }];
+      }
       if (type === 'model3d') {
         const assets = extractModel3dAssets(data);
         for (let index = 0; index < assets.length; index += 1) {

@@ -9,19 +9,37 @@ import type { ModelDeprecationGuard } from './model-deprecation-guard.js';
 import type { InvocationEnvelope } from './invocation-envelope.js';
 import { withFieldRejectionHint } from './invocation-envelope.js';
 import type { MusicClient } from '../api/providers/dashscope/music-client.js';
+import { HAPPYSHRIMP_SYNTHESIS_PATH } from '../api/providers/dashscope/endpoints.js';
+import type { TaskClient } from '../api/providers/dashscope/task-client.js';
+import { finalizeTaskEnvelope, type TaskService } from './task-service.js';
+import {
+  downloadMusic,
+  musicAudioUrl,
+  musicFileFormat,
+  preflightMusicOutput,
+} from './music-output.js';
+import { HAPPYSHRIMP_MODEL } from './music-models.js';
+import {
+  buildHappyShrimpRequest,
+  checkFunMusicOptions,
+  musicFields,
+  type HappyShrimpOptions,
+} from './happyshrimp-request.js';
 import type { ImageDownloader } from './image-downloader.js';
 import type { SiteAvailabilityGuard } from './site-availability.js';
 import type { SuccessEnvelope } from '../types/invocation-params.js';
 import { expiresInFromUrl } from '../utils/expiry.js';
+import { preflightOutPath } from '../utils/out-path.js';
 
 const MUSIC_COMMAND = 'music generate';
 const MUSIC_TASK_MODE = 'music';
 
-export const DEFAULT_MUSIC_MODEL = 'fun-music-v1';
+export { DEFAULT_MUSIC_MODEL } from './music-models.js';
 
 export const DEFAULT_MUSIC_TIMEOUT_MS = 5 * 60 * 1000;
+export const HAPPYSHRIMP_TIMEOUT_MS = 15 * 60 * 1000;
 
-export interface MusicGenerateInput {
+export interface MusicGenerateInput extends HappyShrimpOptions {
   prompt?: string;
   model?: string;
   out?: string;
@@ -29,6 +47,7 @@ export interface MusicGenerateInput {
   download?: boolean;
   timeoutMs?: number;
   stream?: boolean;
+  onSubmitted?: (taskId: string) => void;
 }
 
 export interface MusicArtifact {
@@ -43,6 +62,7 @@ export interface MusicServiceDeps {
   registry: MappingRegistry;
   envelope: InvocationEnvelope;
   client: MusicClient;
+  happyShrimp: { client: TaskClient; tasks: TaskService };
   downloader: ImageDownloader;
   guard: SiteAvailabilityGuard;
   context: () => { site: string; account: string };
@@ -54,11 +74,22 @@ export function registerMusicMappings(registry: MappingRegistry): void {
     key: {
       command: MUSIC_COMMAND,
       protocol: 'dashscope-native',
+      modelFamily: 'happyshrimp',
+      taskMode: MUSIC_TASK_MODE,
+    },
+    fieldTemplates: musicFields,
+    capabilities: { streaming: false, asynchronous: true },
+    filePolicy: { allowBase64: true, allowTempUpload: false },
+  });
+  registry.register({
+    key: {
+      command: MUSIC_COMMAND,
+      protocol: 'dashscope-native',
       modelFamily: 'fun',
       taskMode: MUSIC_TASK_MODE,
     },
     fieldTemplates: {},
-    capabilities: { streaming: false, asynchronous: false },
+    capabilities: { streaming: true, asynchronous: false },
     filePolicy: { allowBase64: false, allowTempUpload: false },
   });
 }
@@ -91,10 +122,6 @@ export class MusicService {
     }
 
     body = this.deps.conflictDetector.applyModelOverride(body, input.model);
-    const requestHasInput = Object.prototype.hasOwnProperty.call(body, 'input');
-    if (hasPrompt && requestHasInput) {
-      throw invalidArg('A prompt cannot be combined with request.input. Use one or the other.');
-    }
 
     const existingModel =
       typeof body.model === 'string' && body.model.trim().length > 0
@@ -105,11 +132,19 @@ export class MusicService {
       input.model ?? existingModel,
     );
     body.model = model;
-    await this.deps.deprecationGuard?.notifyIfDeprecated(model);
-
-    if (hasPrompt) {
-      body.input = { prompt: input.prompt as string };
+    if (model === HAPPYSHRIMP_MODEL) {
+      body = await buildHappyShrimpRequest(body, input, this.deps.conflictDetector);
+    } else {
+      if (!model.startsWith('fun-music-')) {
+        throw invalidArg(`请使用 ${HAPPYSHRIMP_MODEL} 或 Fun-Music 模型。`);
+      }
+      checkFunMusicOptions(input);
+      if (hasPrompt && Object.prototype.hasOwnProperty.call(body, 'input')) {
+        throw invalidArg('A prompt cannot be combined with request.input. Use one or the other.');
+      }
+      if (hasPrompt) body.input = { prompt: input.prompt };
     }
+    await this.deps.deprecationGuard?.notifyIfDeprecated(model);
 
     return { model, body };
   }
@@ -138,6 +173,8 @@ export class MusicService {
   async generate(input: MusicGenerateInput): Promise<SuccessEnvelope> {
     this.deps.guard.assertAvailable();
     const { model, body } = await this.buildRequest(input);
+    if (model === HAPPYSHRIMP_MODEL) return this.generateHappyShrimp(body, input);
+    if (input.download !== false) preflightOutPath(input.out);
     if (input.stream !== false) {
       return this.generateViaStream(model, body, input);
     }
@@ -148,6 +185,67 @@ export class MusicService {
     const artifacts = await this.buildArtifacts(urls, input);
     const audio = buildAudio(artifacts);
     return this.deps.envelope.success({ audio }, this.extractMeta(upstream, model));
+  }
+
+  private async generateHappyShrimp(
+    body: Record<string, unknown>,
+    input: MusicGenerateInput,
+  ): Promise<SuccessEnvelope> {
+    const format = musicFileFormat(input.out, input.audioFormat);
+    if (input.wait !== false && input.download !== false) preflightMusicOutput(input.out, format);
+    const { client, tasks } = this.deps.happyShrimp;
+    const submitted = await withFieldRejectionHint(HAPPYSHRIMP_MODEL, () =>
+      client.submit(HAPPYSHRIMP_SYNTHESIS_PATH, body),
+    );
+    const taskId = client.extractTaskId(submitted);
+    if (!taskId || client.normalizeStatus(submitted) === 'failed') {
+      const output = submitted.output as Record<string, unknown> | undefined;
+      const code = output?.code ?? submitted.code;
+      const message = output?.message ?? submitted.message;
+      throw new CliError({
+        code: typeof code === 'string' ? code : 'UPSTREAM_ERROR',
+        message:
+          typeof message === 'string' ? message : 'HappyShrimp 未返回任务 ID，请先核对提交记录。',
+        exitCode: EXIT_CODES.GENERAL_ERROR,
+      });
+    }
+
+    if (input.wait !== false) input.onSubmitted?.(taskId);
+    let hint = `可用 qianwenai task get ${taskId} --out song.${format} 查询并下载，保存路径需重新指定。请勿重复提交。`;
+    try {
+      const { envelope, completed } = await tasks.waitForTaskDetailed(submitted, {
+        wait: input.wait !== false,
+        timeoutMs: input.timeoutMs ?? HAPPYSHRIMP_TIMEOUT_MS,
+        pollIntervalMs: 5000,
+      });
+      if (envelope.data.task_status === 'FAILED') {
+        hint = `请用 qianwenai task get ${taskId} 核对任务状态和失败原因。`;
+        tasks.assertNotFailed(envelope);
+      }
+      const result = finalizeTaskEnvelope(envelope);
+      result.meta.model = HAPPYSHRIMP_MODEL;
+      if (!completed) {
+        result.data.hint = hint;
+        return result;
+      }
+      const url = musicAudioUrl(result.data, format);
+      const path =
+        input.download === false
+          ? undefined
+          : await downloadMusic(this.deps.downloader, url, taskId, input.out, format);
+      result.data.audio = { ...buildAudio([{ url, path }]), format };
+      return result;
+    } catch (error) {
+      if (error instanceof CliError && error.code === 'MUSIC_DOWNLOAD_FAILED') throw error;
+      // There is already a billable job. Preserve its ID even if the GET or download failed.
+      throw new CliError({
+        code: error instanceof CliError ? error.code : 'MUSIC_TASK_ERROR',
+        message: error instanceof CliError ? error.message : '查询音乐任务或保存音频失败。',
+        exitCode: error instanceof CliError ? error.exitCode : EXIT_CODES.GENERAL_ERROR,
+        model: HAPPYSHRIMP_MODEL,
+        hint,
+      });
+    }
   }
 
   private async generateViaStream(

@@ -69,7 +69,7 @@ describe('completion command coverage', () => {
     }
   });
 
-  it.each(['init', 'rag', 'memory', 'agent'])(
+  it.each(['init', 'rag', 'memory', 'agent', 'music'])(
     'matches every %s group and leaf to its registered commands and flags',
     (group) => {
       function check(cmd: Command, path: string) {

@@ -1,3 +1,4 @@
+// Modified for qianwenai-cli. Derived from QianWen CLI under Apache-2.0. See NOTICE.
 /**
  * Unit tests for TaskClient — the async task boundary over the shared inference
  * transport: submit (X-DashScope-Async), single GET query, and response
@@ -136,6 +137,7 @@ describe('TaskClient.normalizeStatus', () => {
     ['SUCCEEDED', 'succeeded'],
     ['FAILED', 'failed'],
     ['CANCELED', 'failed'],
+    ['UNKNOWN', 'failed'],
   ];
 
   for (const [raw, expected] of cases) {
@@ -161,6 +163,33 @@ describe('TaskClient.normalizeStatus', () => {
 });
 
 describe('TaskClient.extractUrls', () => {
+  it('reads the HappyShrimp MP3 and WAV links in that order, even without extensions', () => {
+    const { transport } = makeTransport();
+    const audio_url = 'http://media.example/mp3?sig=x';
+    const raw_audio_url = 'https://media.example/wav?sig=y';
+    expect(
+      new TaskClient({ transport }).extractUrls({ output: { raw_audio_url, audio_url } }),
+    ).toEqual([audio_url, raw_audio_url]);
+  });
+
+  it('discards invalid or unsupported HappyShrimp download URLs', () => {
+    const { transport } = makeTransport();
+    const client = new TaskClient({ transport });
+    expect(
+      client.extractUrls({
+        output: { audio_url: 'file:///sample.mp3', raw_audio_url: 'https://' },
+      }),
+    ).toEqual([]);
+    expect(
+      client.extractUrls({
+        output: {
+          audio_url: 'https://user:secret@host/path',
+          raw_audio_url: 'https://media.example/wav',
+        },
+      }),
+    ).toEqual(['https://media.example/wav']);
+  });
+
   it('reads output.results[].url', () => {
     const { transport } = makeTransport();
     expect(
