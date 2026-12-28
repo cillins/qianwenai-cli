@@ -79,7 +79,7 @@ globalThis.fetch = async (url, opts) => {
     assert.equal(input.ref_audios.length, 1);
     const expectedAudio = 'data:audio/mpeg;base64,' + readFileSync('demo.mp3', 'base64');
     assert.ok(input.ref_audios[0].url === expectedAudio, 'Expected inline MP3 reference');
-    assert.deepEqual(parameters, { enable_aigc_watermark: false });
+    assert.deepEqual(parameters, { enable_aigc_watermark: process.argv.includes('--watermark') });
     musicSubmitted = true;
     return Response.json({ output: { task_id: 'music-1', task_status: 'PENDING' } });
   }

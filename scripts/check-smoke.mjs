@@ -425,14 +425,15 @@ try {
     '@lyrics.txt',
     '--ref-audio',
     'demo.mp3',
-    '--no-watermark',
     '--format',
     'json',
   ];
   const song = JSON.parse(run([...music, '--out', './song.wav'], 0, key)).data;
   assert.equal(resolve(home, song.audio.path), join(home, 'song.wav'));
   assert.equal(readFileSync(join(home, 'song.wav'), 'utf8'), 'wav result');
-  const queuedSong = JSON.parse(run([...music, '--no-wait'], 0, key)).data;
+  const queueSong = (flag) => JSON.parse(run([...music, flag, '--no-wait'], 0, key)).data;
+  assert.equal(queueSong('--watermark').task_status, 'PENDING');
+  const queuedSong = queueSong('--no-watermark');
   assert.equal(queuedSong.task_id, 'music-1');
   assert.equal(queuedSong.task_status, 'PENDING');
   const savedSong = JSON.parse(

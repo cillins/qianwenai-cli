@@ -34,7 +34,8 @@ qianwenai music generate "把音频1第一遍副歌改成轻唱，其余部分�
 
 - 提示词必填，描述主题、曲风、结构、乐器、唱法及目标时长（10 秒到 10 分钟，时长可能有偏差）。不提供歌词时可自动作词。`--lyrics` 接受文本或 UTF-8 的 `@文件`。保留原词时传入包含重复段落的完整歌词，可用 `[Verse]`、`[Chorus]` 标注。提示词和歌词各最多 5000 字符，歌名最多 50 字符。
 - 参考音频最多 3 条，每条为 MP3 或 WAV、320 KB～25 MB、10 秒～10 分钟、16～48 kHz。支持公网 HTTP(S)、完整音频 Data URI 和本地文件。本地文件由 `--ref-audio` 转成 Data URI 随请求发送，无需 OSS。JSON 对象可加最多 3 个标签，每个最多 10 字符。成对的 `start_ms` 和 `end_ms` 仅选择参考范围，编辑位置另写入提示词。
-- 默认保留服务端可听水印。用户要求关闭时用 `--no-watermark`。原生 JSON 可通过 `--request @song.json` 或 `--request -` 传入，避免与快捷参数重复设置字段。原生 `input.ref_audios[].url` 只接受公网链接或 Data URI。
+- HappyShrimp 默认关闭片尾语音水印，无需传参。用户要求播报 AI 生成声明时用 `--watermark`，也可用 `--no-watermark` 显式关闭。
+- 原生 JSON 可通过 `--request @song.json` 或 `--request -` 传入。若已指定 `parameters.enable_aigc_watermark`，沿用该布尔值，避免再传水印开关。原生 `input.ref_audios[].url` 只接受公网链接或 Data URI。
 - 只有明确要求 Fun-Music 时才加 `--model fun-music-v1`。它默认用 SSE，`--no-stream` 切换为整段响应，超时默认 300 秒，不能使用异步任务或 HappyShrimp 快捷参数。纯器乐可用 `--request '{"input":{"prompt":"舒缓的钢琴独奏","is_instrumental":true}}'`。
 
 ## 续查与交付

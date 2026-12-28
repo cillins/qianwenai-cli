@@ -133,7 +133,7 @@ export const VIDEO_SWITCHES = [
   waitSwitch,
 ] as const;
 export const MUSIC_SWITCHES = [
-  ['watermark', 'Enable the audible AI watermark', 'Disable the audible AI watermark'],
+  ['watermark', 'Enable the audible AI watermark', 'Disable the audible AI watermark (default)'],
   waitSwitch,
 ] as const;
 

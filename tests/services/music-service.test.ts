@@ -192,6 +192,7 @@ describe('MusicService.buildRequest — tier 0 / tier 1', () => {
     const input = body.input as Record<string, unknown>;
     expect(input.lyrics).toBe('[verse]清晨的风');
     expect(input.is_instrumental).toBe(true);
+    expect(body).not.toHaveProperty('parameters');
   });
 
   it('rejects an empty invocation with neither prompt nor --request', async () => {
@@ -409,13 +410,27 @@ describe('MusicService.generate — blocking (--no-stream)', () => {
 });
 
 describe('HappyShrimp requests', () => {
-  it('omits optional defaults and merges disjoint native and CLI fields', async () => {
+  it('explicitly disables the audible watermark by default', async () => {
     const svc = new MusicService(makeDeps());
     const plain = await svc.buildRequest({ prompt: '10 秒纯音乐，无人声' });
     expect(plain.body).toEqual({
       model: 'happyshrimp-2.0',
       input: { prompt: '10 秒纯音乐，无人声' },
+      parameters: { enable_aigc_watermark: false },
     });
+  });
+
+  it.each([true, false])('preserves a native watermark value of %s', async (watermark) => {
+    const svc = new MusicService(makeDeps());
+    const parameters = { enable_aigc_watermark: watermark, future: true };
+    const { body } = await svc.buildRequest({
+      request: JSON.stringify({ input: { prompt: '民谣' }, parameters }),
+    });
+    expect(body.parameters).toEqual(parameters);
+  });
+
+  it('merges disjoint native and CLI fields', async () => {
+    const svc = new MusicService(makeDeps());
     const ref = { url: 'https://example.org/song.mp3', tags: ['人声'], start_ms: 0, end_ms: 12000 };
     const { body } = await svc.buildRequest({
       request: JSON.stringify({
@@ -473,6 +488,7 @@ describe('HappyShrimp requests', () => {
     { request: '{"input":[]}' },
     { request: '{"parameters":null}' },
     { request: '{"parameters":{"enable_aigc_watermark":"true"}}' },
+    { request: '{"parameters":{"enable_aigc_watermark":null}}' },
     { request: '{"input":{"ref_audios":[{"url":"secret.wav"}]}}' },
     { prompt: undefined, request: '{"input":{"title":"song"}}' },
   ])('rejects invalid combinations before submitting (%#)', async (invalid) => {
@@ -552,7 +568,11 @@ describe('HappyShrimp submission, polling and recovery', () => {
       path: '/api/v1/services/aigc/music-generation/music-synthesis',
       method: 'POST',
       headers: { 'X-DashScope-Async': 'enable' },
-      body: { model: 'happyshrimp-2.0', input: { prompt: '民谣' } },
+      body: {
+        model: 'happyshrimp-2.0',
+        input: { prompt: '民谣' },
+        parameters: { enable_aigc_watermark: false },
+      },
     });
     for (const n of [2, 3])
       expect(happyShrimp.request).toHaveBeenNthCalledWith(n, {

@@ -135,12 +135,12 @@ export function registerMusicGenerateCommand(parent: Command): Command {
       'HappyShrimp: local MP3/WAV, URL, data URI or JSON with url, tags and start_ms/end_ms (repeat up to 3 times)',
       (value: string, previous: string[] = []) => [...previous, value],
     )
+    .option('--watermark', 'HappyShrimp: enable the audible AI disclosure', toggle(true))
     .option(
-      '--watermark',
-      'HappyShrimp: enable the audible AI disclosure (service default)',
-      toggle(true),
+      '--no-watermark',
+      'HappyShrimp: disable the audible AI disclosure (CLI default)',
+      toggle(false),
     )
-    .option('--no-watermark', 'HappyShrimp: disable the audible AI disclosure', toggle(false))
     .option('--wait', 'HappyShrimp: wait for completion (default)', toggle(true))
     .option(
       '--no-wait',

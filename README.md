@@ -766,8 +766,8 @@ qianwenai video generate "镜头掠过湖面" \
 qianwenai music generate "写一首关于海边小镇的民谣，轻柔女声，木吉他伴奏" --out town.mp3
 qianwenai music generate "约 60 秒旅行配乐，钢琴和弦乐，纯音乐无人声" --out travel.wav
 
-# 用 UTF-8 文件中的歌词演唱，关闭片尾可听水印
-qianwenai music generate "民谣，副歌加入和声" --lyrics @lyrics.txt --title "归途" --no-watermark --out home.wav
+# 用 UTF-8 文件中的歌词演唱，默认不加片尾语音水印
+qianwenai music generate "民谣，副歌加入和声" --lyrics @lyrics.txt --title "归途" --out home.wav
 
 # 按 --ref-audio 的顺序引用音频，先取得任务 ID
 qianwenai music generate "用音频2的音色翻唱音频1，保留原有旋律和伴奏" \
@@ -781,7 +781,8 @@ qianwenai music generate "把音频1第一遍副歌的吉他换成钢琴，其�
 - 提示词必填，最多 5000 字符，时长写在提示词中（10 秒到 10 分钟，实际时长可能有偏差）。`--title` 最多 50 字符。`--lyrics` 可直接传文本或 `@文件`，最多 5000 字符，可用 `[Verse]`、`[Chorus]` 分段。要保留原词，请传入含重复段落的完整歌词。
 - `--ref-audio` 可重复 1～3 次，支持本地 MP3/WAV、公网 HTTP(S) 链接、完整的音频 Data URI 或上述 JSON 对象。本地音频会转成 Base64 Data URI 随请求发送，无需另传 OSS。每条音频须为 320 KB～25 MB、10 秒～10 分钟、16～48 kHz。时长、采样率及远端文件内容由服务端校验。请使用有权使用的素材。
 - 每条参考可加最多 3 个 `tags`，每个最多 10 字符。`start_ms` 和 `end_ms` 成对使用，单位为整数毫秒。原生请求可用 `--request @song.json`、`--request -` 或内联 JSON，`input.ref_audios[].url` 限公网链接或 Data URI。本地路径通过 `--ref-audio` 传入。同一字段不能同时使用快捷参数和原生字段。
-- 省略水印参数时沿用服务端默认值，结尾有可听的 AI 生成声明。`--watermark` 和 `--no-watermark` 可显式开关。下载格式默认 MP3，`--out song.wav` 自动选 WAV。保存到目录时可用 `--audio-format wav --out ./results/`。文件扩展名和格式需一致。
+- **HappyShrimp 默认关闭片尾语音水印**。CLI 会发送 `parameters.enable_aigc_watermark: false`。加 `--watermark` 可在结尾播报“当前内容由 AI 生成”，`--no-watermark` 可显式关闭。若 `--request` 已指定该字段，CLI 保留其布尔值，此时不要再传水印开关。
+- 下载格式默认 MP3，`--out song.wav` 自动选 WAV。保存到目录时可用 `--audio-format wav --out ./results/`。文件扩展名和格式需一致。
 
 ### 查询音乐任务与下载
 

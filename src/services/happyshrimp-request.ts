@@ -89,7 +89,11 @@ export async function buildHappyShrimpRequest(
     );
   }
   const input = objectField(body.input, 'input');
-  const parameters = objectField(body.parameters, 'parameters');
+  // The API adds a spoken disclosure when omitted. Default it off only for HappyShrimp.
+  const parameters = {
+    enable_aigc_watermark: options.watermark ?? false,
+    ...objectField(body.parameters, 'parameters'),
+  };
   const assignments = [
     { flag: 'prompt', path: 'input.prompt', value: options.prompt },
     { flag: '--title', path: musicFields['--title'], value: options.title },
@@ -119,11 +123,7 @@ export async function buildHappyShrimpRequest(
   if (input.title !== undefined) checkText(input.title, 'input.title', 50);
   if (options.lyrics !== undefined) input.lyrics = await readLyrics(options.lyrics);
   if (input.lyrics !== undefined) checkText(input.lyrics, 'input.lyrics', 5000);
-  if (options.watermark !== undefined) parameters.enable_aigc_watermark = options.watermark;
-  if (
-    'enable_aigc_watermark' in parameters &&
-    typeof parameters.enable_aigc_watermark !== 'boolean'
-  ) {
+  if (typeof parameters.enable_aigc_watermark !== 'boolean') {
     invalid('parameters.enable_aigc_watermark 必须是布尔值。');
   }
   if (options.refAudio !== undefined) {
@@ -131,5 +131,5 @@ export async function buildHappyShrimpRequest(
   } else if (input.ref_audios !== undefined) {
     input.ref_audios = await prepareMusicReferences(input.ref_audios, 'request');
   }
-  return { ...body, input, ...(Object.keys(parameters).length ? { parameters } : {}) };
+  return { ...body, input, parameters };
 }
