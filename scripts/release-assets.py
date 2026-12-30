@@ -25,7 +25,22 @@ SECRET = re.compile(
     rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|LTAI[A-Za-z0-9]{12,}"
     rb"|\bsk-[A-Za-z0-9_.-]{20,}|\b(?:npm_|gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}"
     rb"|\b(?:QIANWEN_API_KEY|DASHSCOPE_API_KEY|NPM_TOKEN|NODE_AUTH_TOKEN|GITHUB_TOKEN)\s*=\s*[\"']?[A-Za-z0-9._-]{8,}"
-    rb"|(?:x-oss-signature|OSSAccessKeyId|_authToken)=[A-Za-z0-9+/._%-]{8,}",
+    rb"|(?:x-oss-signature|OSSAccessKeyId|_authToken|[?&](?:(?:x-amz-|x-goog-)?signature|sig))"
+    rb"=[A-Za-z0-9+/._%-]{8,}",
+    re.I,
+)
+# Mask only web route prefixes, the CLI's URL template and the exact shared
+# Windows profile. Local paths can start inside a file URI or a compiler flag.
+PUBLIC_PATH = re.compile(
+    rb"\bhttps?://[\w.-]+(?::\d+)?(?:/[\w.-]+)*/(?:Users|home)/"
+    rb"|`/home/analytics/token-plan/\$\{[\w$]+\}`"
+    rb"|[A-Z]:(?:\\+|/)Users[\\/]+Public(?=[\\/\r\n\"'`]|$)",
+    re.I,
+)
+PERSONAL = re.compile(
+    rb"/(?:Users|home)/[^\s/]"
+    rb"|[A-Z]:[\\/]+Users[\\/]+[^\s\\/]"
+    rb"|\b(?!git@github\.com:)[\w.+%-]{1,64}@(?:[\w-]+\.)+[a-z]{2,}\b",
     re.I,
 )
 
@@ -37,7 +52,7 @@ def require(condition, message):
 
 def read_file(path):
     require(path.is_file() and not path.is_symlink() and path.stat().st_nlink == 1,
-            f"Expected an ordinary file without links: {path}")
+            f"Expected an ordinary file without links: {path.name}")
     return path.read_bytes()
 
 
@@ -67,6 +82,8 @@ def read_package(data, manifest):
             content = archive.extractfile(member).read()
             require(content == read_file(path), f"Tarball differs from the checkout: {name}")
             require(not SECRET.search(content), f"Possible credential in {name}")
+            require(not PERSONAL.search(PUBLIC_PATH.sub(b" ", content)),
+                    f"Possible personal path or email in {name}")
             if name == BIN:
                 require(member.mode & 0o111 and content.startswith(b"#!/usr/bin/env node\n"),
                         "Expected an executable Node CLI")
@@ -155,6 +172,9 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, EOFError, ValueError, KeyError, TypeError, tarfile.TarError,
-            zlib.error, subprocess.SubprocessError) as error:
+    except subprocess.SubprocessError:
+        sys.exit("Release assets: CLI check failed")
+    except OSError as error:
+        sys.exit(f"Release assets: {error.strerror or 'Could not read or write release files'}")
+    except (EOFError, ValueError, KeyError, TypeError, tarfile.TarError, zlib.error) as error:
         sys.exit(f"Release assets: {error}")

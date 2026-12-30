@@ -27,6 +27,26 @@ export function releasePlan(pkg, lock, tag) {
   return { version, channel: semver.prerelease(version) ? 'next' : 'latest' };
 }
 
+class ReleaseDiagnostic extends Error {}
+
+function cmd(exe, ...args) {
+  try {
+    // npm can list unchecked filenames (pack) or absolute paths (install)
+    // on either stream. Let the validator report the verified package.
+    const stdio = exe === 'npm' ? 'ignore' : 'pipe';
+    const output = execFileSync(exe, args, { stdio, encoding: 'utf8' });
+    if (output) process.stdout.write(output);
+  } catch (error) {
+    // Only relay the asset validator's single-line diagnostic.
+    const diagnostic = error.stderr?.trim();
+    if (exe === 'python3' && /^Release assets: [^\r\n]+$/.test(diagnostic)) {
+      throw new ReleaseDiagnostic(diagnostic);
+    }
+    // The first argument is a fixed npm subcommand or a relative script name.
+    throw new ReleaseDiagnostic('Release check failed during ' + args[0] + '.');
+  }
+}
+
 function check() {
   const read = (file) => JSON.parse(readFileSync(file, 'utf8'));
   const { version, channel } = releasePlan(
@@ -34,8 +54,8 @@ function check() {
     read('package-lock.json'),
     process.env.RELEASE_TAG,
   );
-  const cmd = (exe, ...args) => execFileSync(exe, args, { stdio: 'inherit' });
   const temp = mkdtempSync(join(tmpdir(), 'qianwenai-release-'));
+  let keepAssets = false;
   try {
     const dir = mkdtempSync(join(temp, 'assets-'));
     const install = join(temp, 'install');
@@ -64,7 +84,8 @@ function check() {
     );
     for (const name of ['qianwenai', 'qianwenai-cli']) {
       const binary = join(install, 'node_modules', '.bin', name);
-      assert.equal(execFileSync(binary, ['--version'], { encoding: 'utf8' }).trim(), version);
+      const actual = execFileSync(binary, ['--version'], { stdio: 'pipe', encoding: 'utf8' });
+      assert.equal(actual.trim(), version);
     }
     const entry = join(install, 'node_modules', 'qianwenai-cli', 'dist/bin/qianwenai.js');
     for (const script of [
@@ -89,13 +110,21 @@ function check() {
           .map(([k, v]) => k + '=' + v + '\n')
           .join(''),
       );
+      keepAssets = true;
     }
     console.log(
       'Verified release assets for v' + version + ' (' + channel + '). No publish was attempted.',
     );
   } finally {
-    if (!process.env.GITHUB_OUTPUT) rmSync(temp, { recursive: true, force: true });
+    if (!keepAssets) rmSync(temp, { recursive: true, force: true });
   }
 }
 
-if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) check();
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  try {
+    check();
+  } catch (error) {
+    console.error(error instanceof ReleaseDiagnostic ? error.message : 'Release check failed.');
+    process.exitCode = 1;
+  }
+}
