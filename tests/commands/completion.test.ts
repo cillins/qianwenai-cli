@@ -331,12 +331,12 @@ describe('completion generate — memory', () => {
   });
 });
 
-describe('completion generate — RAG', () => {
+describe('completion generate — command-specific values', () => {
   for (const shell of ['bash', 'zsh'] as const) {
     const unavailable =
       process.platform === 'win32' || spawnSync(shell, ['--version']).status !== 0;
     it.skipIf(unavailable)(
-      `scopes knowledge options before overlapping ${shell} defaults`,
+      `scopes knowledge and account options before overlapping ${shell} defaults`,
       async () => {
         // Run the generated function: a correct option list can be masked by an earlier case.
         const script = await generateScript(shell);
@@ -373,6 +373,16 @@ describe('completion generate — RAG', () => {
         suggest subscription orders --type
         suggest rag monitor --period
         suggest usage summary --period
+        suggest usage breakdown --granularity
+        suggest usage payg --sort-field
+        suggest usage payg --sort-order
+        suggest usage payg --page-size
+        suggest usage logs --status
+        suggest benefit coupon --type
+        suggest benefit free-tier --status
+        suggest subscription tokenplan seats --seat-type
+        suggest subscription tokenplan seats --status
+        suggest subscription tokenplan seats --assignment
         `,
         });
         expect(result.trim().split('\n')).toEqual([
@@ -386,12 +396,75 @@ describe('completion generate — RAG', () => {
           '',
           'purchase renew upgrade',
           '1h 6h 24h 7d 30d',
-          'today yesterday week month last-month quarter year',
+          'today yesterday week month last-month quarter year 1h 3h 6h 24h',
+          'minute hour day month quarter',
+          'callCount callSuccessCount',
+          'asc desc none',
+          '10 20 50',
+          '0 2xx 4xx 5xx',
+          'voucher full-reduction discount',
+          'eligible exhausted expired low-balance expiring-soon',
+          'standard pro max',
+          'active expired refunded all',
+          'assigned unassigned',
         ]);
       },
     );
   }
 
+  it.skipIf(process.platform === 'win32')('offers workspace and seat flags in Bash', async () => {
+    const script = await generateScript('bash');
+    const result = execFileSync('bash', ['--norc', '--noprofile'], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH },
+      input: `${script}
+        suggest() {
+          COMP_WORDS=(qianwenai "$@" --)
+          COMP_CWORD=$((\${#COMP_WORDS[@]}-1))
+          _qianwenai
+          echo "\${COMPREPLY[*]}"
+        }
+        suggest usage summary
+        suggest usage breakdown
+        suggest usage payg
+        suggest usage logs
+        suggest usage free-tier
+        suggest subscription tokenplan seats
+      `,
+    });
+    const rows = result
+      .trim()
+      .split('\n')
+      .map((row) => row.split(' '));
+    for (const row of rows.slice(0, 4)) expect(row).toContain('--workspace');
+    expect(rows[2]).toEqual(
+      expect.arrayContaining(['--model', '--page', '--page-size', '--sort-field', '--sort-order']),
+    );
+    expect(rows[4]).not.toContain('--workspace');
+    expect(rows[5]).toEqual(
+      expect.arrayContaining(['--seat-type', '--status', '--assignment', '--member-id']),
+    );
+  });
+
+  it('offers workspace and seat flags in Zsh and Fish', async () => {
+    const zsh = await generateScript('zsh');
+    expect(zsh).toContain('--workspace[');
+    expect(zsh).toContain('--sort-field[');
+    expect(zsh).toContain('--seat-type[');
+    const fish = await generateScript('fish');
+    for (const sub of ['summary', 'breakdown', 'payg', 'logs']) {
+      expect(fish).toContain(`_seen_path usage ${sub}' -l workspace`);
+    }
+    expect(fish).not.toContain("_seen_path usage free-tier' -l workspace");
+    expect(fish).toMatch(/_seen_path usage payg' -l sort-field .*callCount callSuccessCount/);
+    expect(fish).toMatch(/_seen_path benefit coupon' -l type .*voucher full-reduction discount/);
+    expect(fish).toMatch(
+      /_seen_path subscription tokenplan seats' -l seat-type .*standard pro max/,
+    );
+  });
+});
+
+describe('completion generate — RAG', () => {
   it.skipIf(process.platform === 'win32')(
     'dispatches Bash completions to the right RAG command and repeats file options',
     async () => {

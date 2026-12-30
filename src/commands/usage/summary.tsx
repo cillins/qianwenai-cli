@@ -123,7 +123,7 @@ function FreeTierSection({ data }: { data: NonNullable<UsageSummaryViewModel['fr
 
   const footer =
     hiddenCount > 0
-      ? `+ ${hiddenCount} more  ${theme.symbols.dot}  ${formatCmd('usage free-tier')} to browse all`
+      ? `+ ${hiddenCount} more  ${theme.symbols.dot}  ${formatCmd('benefit free-tier --all --format json')}`
       : data.footer;
 
   return (

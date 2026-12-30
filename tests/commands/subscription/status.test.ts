@@ -698,10 +698,31 @@ describe('subscription tokenplan seats spec filter', () => {
     },
   );
 
+  it('names the supplied --seat-type flag on invalid input', async () => {
+    const spy = mockSeats();
+    const result = await runCommand(buildTokenPlan, [
+      'subscription',
+      'tokenplan',
+      'seats',
+      '--seat-type',
+      'premium',
+      '--format',
+      'json',
+    ]);
+    expect(result.exitCode).toBe(1);
+    expect(JSON.parse(result.stderr).error).toMatchObject({
+      code: 'INVALID_ARGUMENT',
+      message: '--seat-type must be one of: standard, pro, max',
+    });
+    expect(ensureAuthenticatedSpy).not.toHaveBeenCalled();
+    expect(spy).not.toHaveBeenCalled();
+  });
+
   it('documents all three supported spec types in help', () => {
     const program = new Command();
     buildTokenPlan(program);
     const seats = program.commands[0].commands[0].commands.find((cmd) => cmd.name() === 'seats');
     expect(seats?.helpInformation()).toContain('Filter by seat spec type: standard, pro, max');
+    expect(seats?.helpInformation().replace(/\s+/g, ' ')).toMatch(/deprecated.*--seat-type/i);
   });
 });

@@ -11,6 +11,8 @@ import { readdirSync } from 'node:fs';
 import { sep } from 'node:path';
 import { managedRepeatable, managedSwitches, managedValues } from '../managed-agent.js';
 import {
+  accountValues,
+  datePeriods,
   extraGroups,
   extraCommands,
   extraFlags,
@@ -407,7 +409,7 @@ export const REPEATABLE_VIDEO_FLAGS = new Set(['--ref-image', '--ref-video', '--
 export const FLAG_VALUES: Record<string, string[]> = {
   '--format': ['table', 'json', 'text'],
   '--granularity': ['day', 'month', 'quarter'],
-  '--period': ['today', 'yesterday', 'week', 'month', 'last-month', 'quarter', 'year'],
+  '--period': datePeriods,
   '--shell': ['bash', 'zsh', 'fish'],
   '--input': ['text', 'image', 'audio', 'video'],
   '--output': ['text', 'image', 'audio', 'video'],
@@ -430,6 +432,7 @@ export const FLAG_VALUES: Record<string, string[]> = {
 /** Per-command flag value overrides (takes precedence over FLAG_VALUES). */
 export const COMMAND_FLAG_VALUES: Record<string, Record<string, string[]>> = {
   ...managedValues,
+  ...accountValues,
   init: { '--agent': [...INIT_AGENTS] },
   ...ragValues,
   'memory search': { '--plan': memoryPlans, '--memory-type': memoryTypes },
@@ -450,16 +453,6 @@ export const COMMAND_FLAG_VALUES: Record<string, Record<string, string[]>> = {
     '--output-format': [...VIDEO_OUTPUT_FORMATS],
     '--model': VIDEO_MODELS.map((m) => m.id),
   },
-  'benefit coupon': {
-    '--type': ['voucher', 'full-reduction', 'discount'],
-    '--status': ['active', 'fully-redeemed', 'expired', 'voided'],
-  },
-  'benefit free-tier': {
-    '--status': ['eligible', 'exhausted', 'expired', 'low-balance', 'expiring-soon'],
-  },
-  'benefit agent-infra free-tier': {
-    '--status': ['active', 'exhausted', 'expired', 'low-balance', 'expiring-soon'],
-  },
   'billing overview': { '--charge-type': ['all', 'payg', 'subscription'] },
   'billing breakdown': {
     '--group-by': ['model', 'api-key'],
@@ -467,17 +460,6 @@ export const COMMAND_FLAG_VALUES: Record<string, Record<string, string[]>> = {
   },
   'subscription tokenplan purchase': {
     '--channel': getChannelsForScope(SCOPE_TOKENPLAN_PURCHASE),
-  },
-  'usage payg': {
-    '--sort-field': ['callCount', 'callSuccessCount'],
-    '--sort-order': ['asc', 'desc', 'none'],
-    '--page-size': ['10', '20', '50'],
-  },
-  'usage breakdown': {
-    '--granularity': ['minute', 'hour', 'day', 'month', 'quarter'],
-  },
-  'usage logs': {
-    '--period': ['today', 'yesterday', 'week', '1h', '3h', '6h', '24h', '7d', '14d'],
   },
 };
 
@@ -615,6 +597,15 @@ function completeLine(line: string, includePaths: boolean): [string[], string] {
     return [[], partial];
   }
   const used = new Set(rest.map((token) => token.split('=', 1)[0]));
+  if (key === 'usage payg' || key === 'usage logs') used.delete('--model');
+  if (key === 'usage logs') used.delete('--status');
+  if (
+    key === 'subscription tokenplan seats' &&
+    (used.has('--seat-type') || used.has('--spec-type'))
+  ) {
+    used.add('--seat-type');
+    used.add('--spec-type');
+  }
   if (key === 'init' && (used.has('--check') || used.has('--upgrade'))) {
     used.add('--check');
     used.add('--upgrade');

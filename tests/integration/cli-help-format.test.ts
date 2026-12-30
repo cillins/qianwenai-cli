@@ -101,6 +101,17 @@ describe('help width stays inside the terminal', () => {
   });
 });
 
+describe('current free quota lookup', () => {
+  it.each(['breakdown', 'free-tier'])('points usage %s users to benefit free-tier', async (cmd) => {
+    const result = await runCommand(['usage', cmd, '--help']);
+    expect(result.exitCode).toBe(0);
+    const help = stripAnsi(result.stdout).replace(/\s+/g, ' ');
+    expect(help).toContain('qianwenai benefit free-tier');
+    if (cmd === 'free-tier') expect(help).toMatch(/legacy/i);
+    else expect(help).not.toContain('usage free-tier');
+  });
+});
+
 describe('Token Plan purchase help', () => {
   it('matches the PRD content and section order', async () => {
     const result = await runCommand(['subscription', 'tokenplan', 'purchase', '--help']);

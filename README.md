@@ -138,6 +138,17 @@ qianwenai benefit free-tier
 qianwenai subscription tokenplan status
 ```
 
+查询本月账号用量可用上面的 `usage summary --period month`。如需按工作空间统计，请用 `workspace list` 返回的 ID 替换 `WORKSPACE_ID`。
+
+```sh
+qianwenai usage summary --workspace WORKSPACE_ID --period 24h --format json
+qianwenai usage payg --workspace WORKSPACE_ID --days 7 --model qwen-plus --page 1 --page-size 10 --sort-field callCount --sort-order desc --format json
+```
+
+工作空间查询最多跨 14 天。核对 `scope.id` 和 `period`，从 `total` 读请求数和用量。`payg` 的 `models[]` 只含当前页，`total` 覆盖所有匹配模型。按模型筛选、分页或排序也会切换到空间统计，省略 `--workspace` 时使用默认空间。账号查询的按量数据在 `pay_as_you_go` 下。
+
+查当前免费额度用 `benefit free-tier`，完整列表加 `--all --format json`。本项目保留旧命令 `usage free-tier` 和 `free_tier` 输出。迁移脚本时请去掉日期参数，改读 `items[].quota`。日志筛选、席位参数和其他差异见[官方 CLI 1.15.0 对照表](./docs/cli-reference-1.15.0.md)。
+
 <details>
 <summary>在 SSH、脚本或 Agent 等非交互环境中登录</summary>
 
@@ -944,7 +955,7 @@ npm run check:upstream
 npm pack
 ```
 
-`check:skills` 在隔离目录禁用外网，校验项目初始化、只读检查、内置技能的单项安装、整包安装、重复执行和冲突保护。`check:commands` 从构建产物读取帮助，离线核对官方基线的 64 个命令、258 项参数和本项目的扩展与改名，视频首帧按 `--first-frame` 检查。`check:smoke` 使用模拟网关验证构建产物的知识库和文档管理、检索监控与存储用量、服务发现、检索与重排、记忆读写和画像查询、托管会话与事件订阅、上传、生成、用量和离线查询等流程。单独运行 `npm run check:video` 可验证视频参考输入、模式切换与错误处理。`check:upstream` 在线读取官方文档，输出与 `scripts/cli-coverage.txt` 的语法差异，不执行下载内容。核对语义和测试后再更新清单。
+`check:skills` 在隔离目录禁用外网，校验项目初始化、只读检查、内置技能的单项安装、整包安装、重复执行和冲突保护。`check:commands` 从构建产物读取帮助，离线核对官方 1.15.0 的 69 个命令章节（含 1 个弃用提示）、291 项参数及本项目的扩展与兼容参数。视频首帧按 `--first-frame` 检查。`check:smoke` 使用模拟网关验证构建产物的知识库和文档管理、检索监控与存储用量、服务发现、检索与重排、记忆读写和画像查询、托管会话与事件订阅、上传、生成、用量和离线查询等流程。单独运行 `npm run check:video` 可验证视频参考输入、模式切换与错误处理。`check:upstream` 在线读取官方文档，输出与 `scripts/cli-coverage.txt` 的语法差异，不执行下载内容。核对语义和测试后再更新清单。
 
 版本号由本项目单独维护。`update` 和 `version --check` 查询 npm 上的 `qianwenai-cli`，不会自动安装。未查到版本时按无可用更新处理。云栖活动、账号权益、套餐及其他线上能力依赖平台开放情况。命令和参数检查无法验证真实账号权限、价格或业务结果。
 
@@ -954,4 +965,4 @@ npm pack
 
 ## 许可与来源
 
-项目采用 [Apache-2.0](./LICENSE) 许可。基于 [QianWen CLI 1.10.0 源码](https://github.com/MaaSOpenSourcePlatform/qianwen-cli/tree/054b874c985021ab4424dcf2d7e01c28aa99ad23)开发，以[官方 CLI 文档](https://platform.qianwenai.com/docs/api-reference/preparation/cli) 1.13.0 为兼容基线，参考 `@qianwenai/qianwen-cli` 1.15.0 补充权益和用量功能。上游版本和本项目版本独立，来源与改动见 [NOTICE](./NOTICE)。
+项目采用 [Apache-2.0](./LICENSE) 许可。基于 [QianWen CLI 1.10.0 源码](https://github.com/MaaSOpenSourcePlatform/qianwen-cli/tree/054b874c985021ab4424dcf2d7e01c28aa99ad23)开发，以[官方 CLI 文档](https://platform.qianwenai.com/docs/api-reference/preparation/cli) 1.15.0 为命令和参数名称的检查基线。默认值、筛选行为和 JSON 字段见[对照表](./docs/cli-reference-1.15.0.md)。上游版本和本项目版本独立，来源与改动见 [NOTICE](./NOTICE)。
