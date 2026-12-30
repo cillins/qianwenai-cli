@@ -302,7 +302,7 @@ export function registerCapabilities(models: Command): void {
     });
   addExamples(command, [
     formatCmd('models capabilities --output image'),
-    formatCmd('models capabilities qwen-image-3.0-pro'),
+    formatCmd(`models capabilities ${DEFAULT_IMAGE_MODEL}`),
     formatCmd('models capabilities --model happywan --format json'),
   ]);
 }

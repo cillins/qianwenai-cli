@@ -50,6 +50,7 @@ describe('Token Plan local image input', () => {
   });
 
   it.each([
+    ['image', 'qwen-image-3.5', 10],
     ['image', 'qwen-image-3.0-pro', 10],
     ['image', 'qwen-image-2.0-pro', 10],
     ['video', 'happywan', 30],
