@@ -29,11 +29,17 @@ SECRET = re.compile(
     rb"=[A-Za-z0-9+/._%-]{8,}",
     re.I,
 )
-# Exclude console URLs (including the relative token-plan route), the Windows
-# public profile and the GitHub SSH remote used by the built-in updater.
+# Mask only web route prefixes, the CLI's URL template and the exact shared
+# Windows profile. Local paths can start inside a file URI or a compiler flag.
+PUBLIC_PATH = re.compile(
+    rb"\bhttps?://[\w.-]+(?::\d+)?(?:/[\w.-]+)*/(?:Users|home)/"
+    rb"|`/home/analytics/token-plan/\$\{[\w$]+\}`"
+    rb"|[A-Z]:(?:\\+|/)Users[\\/]+Public(?=[\\/\r\n\"'`]|$)",
+    re.I,
+)
 PERSONAL = re.compile(
-    rb"(?:file://|(?<![\w./-]))/(?:Users|home)/(?!analytics/token-plan/)[^\s/]"
-    rb"|\b[A-Z]:[\\/]+Users[\\/]+(?!Public(?:[\\/\s\"']|$))[^\s\\/]"
+    rb"/(?:Users|home)/[^\s/]"
+    rb"|[A-Z]:[\\/]+Users[\\/]+[^\s\\/]"
     rb"|\b(?!git@github\.com:)[\w.+%-]{1,64}@(?:[\w-]+\.)+[a-z]{2,}\b",
     re.I,
 )
@@ -76,7 +82,8 @@ def read_package(data, manifest):
             content = archive.extractfile(member).read()
             require(content == read_file(path), f"Tarball differs from the checkout: {name}")
             require(not SECRET.search(content), f"Possible credential in {name}")
-            require(not PERSONAL.search(content), f"Possible personal path or email in {name}")
+            require(not PERSONAL.search(PUBLIC_PATH.sub(b" ", content)),
+                    f"Possible personal path or email in {name}")
             if name == BIN:
                 require(member.mode & 0o111 and content.startswith(b"#!/usr/bin/env node\n"),
                         "Expected an executable Node CLI")

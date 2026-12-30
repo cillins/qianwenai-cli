@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -156,9 +157,16 @@ class ReleaseAssets(unittest.TestCase):
             "mac": "/Users/alice/secret",
             "linux": "/home/alice/.npmrc",
             "file-url": "file:///home/alice/project",
+            "file-host": "file://localhost/Users/alice/private.txt",
+            "include-flag": "-I/home/alice/include",
+            "mac-route": "/Users/analytics/token-plan/.env",
+            "linux-route": "/home/analytics/token-plan/.env",
+            "url-query": "https://example.org/download?path=/Users/alice/secret",
             "windows": r"C:\Users\alice\project",
             "escaped": r"D:\\Users\\alice\\project",
             "profile": r"C:\Users\Public.alice\project",
+            "profile-space": r"C:\Users\Public Smith\private.txt",
+            "windows-flag": r"-IC:\Users\alice\include",
             "email": "alice.test+private@example.org",
         }
         for label, sample in samples.items():
@@ -169,9 +177,60 @@ class ReleaseAssets(unittest.TestCase):
                 (self.root / "README.md").write_text("Example: " + sample)
                 self.repack()
                 error = self.run_script(success=False)
-                self.assertIn("personal", error)
+                self.assertEqual(error, "Release assets: Possible personal path or email in README.md\n")
+                self.assertNotIn(sample, error)
                 self.assertNotIn("alice", error)
                 self.assertEqual(list(self.out.iterdir()), [self.tar])
+
+    def test_release_check_redacts_failures_and_removes_temp_files(self):
+        sample = "/Users/alice/secret"
+        (self.root / "README.md").write_text(sample)
+        self.check_release_failure(sample, "Possible personal path or email in README.md")
+
+    def test_release_check_does_not_log_unvalidated_filenames(self):
+        sample = "info/Users/alice/secret.txt"
+        path = self.root / sample
+        path.parent.mkdir(parents=True)
+        path.write_text("fixture")
+        manifest = self.root / "package.json"
+        pkg = json.loads(manifest.read_bytes())
+        pkg["files"].append(sample)
+        manifest.write_text(json.dumps(pkg))
+        self.check_release_failure(sample, "Unexpected package.json files entry")
+
+    def check_release_failure(self, sample, diagnostic):
+        (self.root / "scripts").mkdir()
+        for name in ("package-lock.json", "scripts/release-check.mjs", "scripts/release-assets.py"):
+            shutil.copyfile(ROOT / name, self.root / name)
+        for ci in (False, True):
+            with self.subTest(ci=ci):
+                temp = self.root.parent / ("ci" if ci else "local")
+                temp.mkdir()
+                env = {
+                    "HOME": str(self.root.parent), "PATH": os.environ["PATH"],
+                    "TMPDIR": str(temp), "npm_config_offline": "true",
+                    # Keep npm's Node compile cache out of the cleanup assertion.
+                    "NODE_DISABLE_COMPILE_CACHE": "1",
+                }
+                output = self.root.parent / "github-output"
+                if ci:
+                    env["GITHUB_OUTPUT"] = str(output)
+                result = subprocess.run(
+                    ["npm", "run", "release:check"], cwd=self.root, env=env,
+                    capture_output=True, text=True, timeout=30,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(diagnostic, result.stderr)
+                for name, stream in (("stdout", result.stdout), ("stderr", result.stderr)):
+                    with self.subTest(stream=name):
+                        self.assertFalse(sample in stream, "Private sample in release log")
+                        self.assertFalse(str(self.root) in stream or self.root.as_uri() in stream,
+                                         "Checkout path in release log")
+                        self.assertFalse(str(temp) in stream, "Temporary directory in release log")
+                        self.assertFalse(re.search(r"Traceback|\n\s+at |node:internal", stream),
+                                         "Stack trace in release log")
+                self.assertFalse(output.exists())
+                self.assertFalse(any(temp.iterdir()), "Release temporary files left behind")
 
     def test_signed_url_in_skill_is_redacted(self):
         signature = "abc123" * 6
@@ -192,7 +251,10 @@ class ReleaseAssets(unittest.TestCase):
     def test_public_urls_and_examples_are_allowed(self):
         (self.root / "README.md").write_text(
             "https://platform.qianwenai.com/home/api-keys\n"
+            "https://example.org/users/directory\n"
             "git@github.com:cillins/qianwenai-cli.git\n"
+            "C:/Users/Public/Documents\n"
+            "C:\\Users\\Public\\Documents\n"
             r"C:\Users\Public"
         )
         self.repack()
