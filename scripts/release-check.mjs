@@ -29,13 +29,15 @@ export function releasePlan(pkg, lock, tag) {
 
 class ReleaseDiagnostic extends Error {}
 
-// npm pack lists unvalidated filenames on stderr. Only relay a failed child's
-// diagnostic if it comes from the asset validator's single-line error handler.
 function cmd(exe, ...args) {
   try {
-    const output = execFileSync(exe, args, { stdio: 'pipe', encoding: 'utf8' });
-    process.stdout.write(output);
+    // npm can list unchecked filenames (pack) or absolute paths (install)
+    // on either stream. Let the validator report the verified package.
+    const stdio = exe === 'npm' ? 'ignore' : 'pipe';
+    const output = execFileSync(exe, args, { stdio, encoding: 'utf8' });
+    if (output) process.stdout.write(output);
   } catch (error) {
+    // Only relay the asset validator's single-line diagnostic.
     const diagnostic = error.stderr?.trim();
     if (exe === 'python3' && /^Release assets: [^\r\n]+$/.test(diagnostic)) {
       throw new ReleaseDiagnostic(diagnostic);

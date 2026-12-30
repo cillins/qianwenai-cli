@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+from itertools import product
 import json
 import os
 from pathlib import Path
@@ -198,23 +199,33 @@ class ReleaseAssets(unittest.TestCase):
         manifest.write_text(json.dumps(pkg))
         self.check_release_failure(sample, "Unexpected package.json files entry")
 
+    def test_release_check_does_not_log_install_paths(self):
+        # Let npm install the tarball offline. The installed CLI then fails
+        # its version check because its runtime dependencies are absent.
+        manifest = self.root / "package.json"
+        pkg = json.loads(manifest.read_bytes())
+        pkg["dependencies"] = {}
+        manifest.write_text(json.dumps(pkg))
+        self.check_release_failure("install/node_modules/qianwenai-cli", "Release check failed.")
+
     def check_release_failure(self, sample, diagnostic):
         (self.root / "scripts").mkdir()
         for name in ("package-lock.json", "scripts/release-check.mjs", "scripts/release-assets.py"):
             shutil.copyfile(ROOT / name, self.root / name)
-        for ci in (False, True):
-            with self.subTest(ci=ci):
-                temp = self.root.parent / ("ci" if ci else "local")
-                temp.mkdir()
+        for ci, json_mode in product((False, True), repeat=2):
+            with self.subTest(ci=ci, json_mode=json_mode):
+                temp = Path(tempfile.mkdtemp(dir=self.root.parent))
                 env = {
                     "HOME": str(self.root.parent), "PATH": os.environ["PATH"],
                     "TMPDIR": str(temp), "npm_config_offline": "true",
                     # Keep npm's Node compile cache out of the cleanup assertion.
                     "NODE_DISABLE_COMPILE_CACHE": "1",
                 }
-                output = self.root.parent / "github-output"
+                output = temp / "github-output"
                 if ci:
                     env["GITHUB_OUTPUT"] = str(output)
+                if json_mode:
+                    env["npm_config_json"] = "true"
                 result = subprocess.run(
                     ["npm", "run", "release:check"], cwd=self.root, env=env,
                     capture_output=True, text=True, timeout=30,
@@ -224,6 +235,8 @@ class ReleaseAssets(unittest.TestCase):
                 for name, stream in (("stdout", result.stdout), ("stderr", result.stderr)):
                     with self.subTest(stream=name):
                         self.assertFalse(sample in stream, "Private sample in release log")
+                        self.assertFalse(self.original.name in stream,
+                                         "Unvalidated tarball name in release log")
                         self.assertFalse(str(self.root) in stream or self.root.as_uri() in stream,
                                          "Checkout path in release log")
                         self.assertFalse(str(temp) in stream, "Temporary directory in release log")
