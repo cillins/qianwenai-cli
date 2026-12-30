@@ -60,7 +60,8 @@ class ReleaseAssets(unittest.TestCase):
         )
         self.assertEqual(result.returncode == 0, success, result.stderr)
         if not success:
-            self.assertNotIn("Traceback", result.stderr)
+            self.assertNotIn("Traceback", result.stderr + result.stdout)
+            self.assertEqual(result.stdout, "")
         return result.stderr
 
     def repack(self, omit=None, extra=None):
@@ -77,6 +78,11 @@ class ReleaseAssets(unittest.TestCase):
         assets = {p.name: p.read_bytes() for p in self.out.iterdir()}
         self.assertEqual(assets[self.tar.name], self.original.read_bytes())
         with tarfile.open(self.tar) as archive:
+            self.assertEqual(len(self.files), 25)
+            self.assertCountEqual(archive.getnames(), ["package/" + name for name in self.files])
+            self.assertTrue(all(m.isfile() for m in archive))
+            self.assertTrue(archive.getmember("package/" + BIN).mode & 0o111)
+            self.assertEqual(archive.extractfile("package/" + BIN).readline(), b"#!/usr/bin/env node\n")
             skills = {m.name.removeprefix("package/skills/"): archive.extractfile(m).read()
                       for m in archive if m.name.startswith("package/skills/")}
         full = f"qianwenai-pack-{self.version}.zip"
@@ -84,14 +90,21 @@ class ReleaseAssets(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(assets[full])) as archive:
             self.assertEqual(archive.namelist(), sorted(skills))
             self.assertIn(HELPER, skills)
+            self.assertEqual(len(skills), 18 + 1)
             for name in skills:
                 self.assertEqual(archive.read(name), skills[name])
         with zipfile.ZipFile(io.BytesIO(assets[forge])) as archive:
             full_only = {"qianwenai-usage", "qianwenai-payment", "qianwenai-cloud-deploy"}
             expected = [path for path in skills if path.split("/")[0] not in full_only]
             self.assertEqual(archive.namelist(), sorted(expected))
+            self.assertEqual(len(expected), 15)
             for name in archive.namelist():
                 self.assertEqual(archive.read(name), skills[name])
+        for name in (full, forge):
+            with zipfile.ZipFile(io.BytesIO(assets[name])) as archive:
+                for info in archive.infolist():
+                    self.assertEqual(info.date_time, (1980, 1, 1, 0, 0, 0))
+                    self.assertEqual(info.external_attr >> 16, 0o100644)
         lines = [f"{hashlib.sha256(assets[n]).hexdigest()}  {n}\n"
                  for n in sorted((self.tar.name, full, forge))]
         self.assertEqual(assets["SHA256SUMS"], "".join(lines).encode())
@@ -137,6 +150,53 @@ class ReleaseAssets(unittest.TestCase):
         error = self.run_script(success=False)
         self.assertIn("credential", error)
         self.assertNotIn(secret, error)
+
+    def test_private_data_in_allowed_files_is_redacted(self):
+        samples = {
+            "mac": "/Users/alice/secret",
+            "linux": "/home/alice/.npmrc",
+            "file-url": "file:///home/alice/project",
+            "windows": r"C:\Users\alice\project",
+            "escaped": r"D:\\Users\\alice\\project",
+            "profile": r"C:\Users\Public.alice\project",
+            "email": "alice.test+private@example.org",
+        }
+        for label, sample in samples.items():
+            with self.subTest(label):
+                self.out = self.root.parent / label
+                self.out.mkdir()
+                self.tar = self.out / self.original.name
+                (self.root / "README.md").write_text("Example: " + sample)
+                self.repack()
+                error = self.run_script(success=False)
+                self.assertIn("personal", error)
+                self.assertNotIn("alice", error)
+                self.assertEqual(list(self.out.iterdir()), [self.tar])
+
+    def test_signed_url_in_skill_is_redacted(self):
+        signature = "abc123" * 6
+        with (self.root / "skills/qianwenai-usage/SKILL.md").open("a") as skill:
+            skill.write("\nhttps://example.org/file?Expires=123&Signature=" + signature)
+        self.repack()
+        error = self.run_script(success=False)
+        self.assertIn("credential", error)
+        self.assertNotIn(signature, error)
+
+    def test_cli_failure_does_not_print_checkout_path(self):
+        (self.root / BIN).write_text("#!/usr/bin/env node\nprocess.exit(1)\n")
+        self.repack()
+        error = self.run_script(success=False)
+        self.assertNotIn(str(self.root), error)
+        self.assertIn("CLI", error)
+
+    def test_public_urls_and_examples_are_allowed(self):
+        (self.root / "README.md").write_text(
+            "https://platform.qianwenai.com/home/api-keys\n"
+            "git@github.com:cillins/qianwenai-cli.git\n"
+            r"C:\Users\Public"
+        )
+        self.repack()
+        self.run_script()
 
     def test_manifest_cannot_enable_private_files(self):
         path = self.root / "package.json"

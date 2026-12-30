@@ -8,7 +8,14 @@
 
 演练不需要 npm 凭据。有仓库写入权限的维护者可以[手动运行工作流](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)。打开 [Release CLI](https://github.com/cillins/qianwenai-cli/actions/workflows/release.yml)，点击 **Run workflow**，分支选 `main`。
 
-演练成功后，登录 GitHub 即可在本次运行的 **Artifacts** 下[下载演练产物](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)。`release-assets` 包含安装包、两个技能 ZIP 和校验和，保留 14 天。
+演练时确认 `check` 成功，`github` 和 `npm` 均跳过。登录 GitHub，在本次运行的 **Artifacts** 下[下载演练产物](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)。`release-assets` 保留 14 天。解压到空目录，确认只有以下四个文件，`<version>` 取自该提交的 `package.json`。
+
+- `qianwenai-cli-<version>.tgz`
+- `qianwenai-pack-<version>.zip`
+- `qianwenai-forge-pack-<version>.zip`
+- `SHA256SUMS`
+
+在解压目录运行 `shasum -a 256 -c SHA256SUMS`，确认三个文件全部通过。记录本次运行的提交 SHA。打标前若 `main` 有更新，在最新提交上重新演练。
 
 本地检查使用 Node.js 24、npm 11 和 Python 3.9+，在 macOS 或 Linux 上执行。
 
