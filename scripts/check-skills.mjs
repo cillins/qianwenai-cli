@@ -45,20 +45,31 @@ try {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   assert.equal(data.version, pkg.version);
   assert.equal(data.source, 'bundled');
+  const forgeSize = data.packs['qianwenai-forge-pack'].length;
+  assert.match(
+    pkg.description,
+    new RegExp(`\\b${data.skills.length} Chinese agent skills\\b`, 'i'),
+  );
+  for (const keyword of ['music-generation', '3d-generation', 'rag', 'memory', 'managed-agent']) {
+    assert.ok(pkg.keywords.includes(keyword), `Missing npm keyword: ${keyword}`);
+  }
   const guide = readFileSync(resolve(entry, '../../../skills.md'), 'utf8');
   assert.ok(guide.includes(`随包提供的 ${data.skills.length} 个技能`));
+  assert.ok(guide.includes(`Forge 版（${forgeSize} 个技能）`));
   assert.ok(guide.includes('qianwenai auth login --complete --timeout 180 --format json'));
+  const readme = readFileSync(join(root, 'README.md'), 'utf8');
   assert.ok(
-    readFileSync(join(root, 'README.md'), 'utf8').includes(
-      'https://raw.githubusercontent.com/cillins/qianwenai-cli/main/skills.md',
-    ),
+    readme.includes('https://raw.githubusercontent.com/cillins/qianwenai-cli/main/skills.md'),
   );
+  assert.ok(readme.includes(`${data.skills.length} 个中文技能`));
   const skillFiles = pkg.files.filter((file) => file.endsWith('/SKILL.md'));
   assert.deepEqual(
     data.skills.map(({ name }) => 'skills/' + name + '/SKILL.md').sort(),
     skillFiles.sort(),
   );
-  const forgeSize = data.packs['qianwenai-forge-pack'].length;
+  for (const file of skillFiles) {
+    assert.ok(readme.includes(`](./${file})`), `Missing README skill link: ${file}`);
+  }
   assert.equal(
     pkg.files.some((file) => file.startsWith('.agents/')),
     false,

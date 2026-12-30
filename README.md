@@ -1,16 +1,18 @@
 # qianwenai-cli
 
-`qianwenai` 是千问 AI 平台的命令行工具。你可以直接在终端里调用模型，也可以把这些命令用在脚本和 AI Agent 中。
+`qianwenai` 是社区独立维护的千问 AI 平台命令行工具。你可以直接在终端里调用模型，也可以把这些命令用在脚本和 AI Agent 中。
 
 - **对话与语音**　用 Qwen 回答问题、提取截图中的表格，把录音转成文字，或为文案合成旁白。
-- **知识库**　创建文档、表格、图片或音视频知识库，按文件或类目导入，管理切片，检索原文和出处，查看检索流量和索引存储用量。
+- **RAG 知识库**　创建文档、表格、图片或音视频知识库，按文件或类目导入，管理切片，检索原文和出处，查看检索流量和索引存储用量。
 - **记忆库**　按用户保存和检索跨会话偏好，从指定对话提取事实记忆和用户画像，管理画像模板。
-- **图片与视频**　用 Qwen Image 生图或编辑图片，用万相 3.0 或 HappyWan 生成、编辑或延长视频。支持本地素材、首尾帧和多素材参考。
+- **托管智能体（Managed Agent）**　管理智能体和沙箱环境，运行会话、审批工具调用、下载产物，查看部署和用量。
+- **图片与视频**　用 Qwen Image 3.5 生图或编辑图片，用万相 3.0 或 HappyWan 生成、编辑或延长视频。支持本地素材、首尾帧和多素材参考。
 - **音乐**　用 HappyShrimp 2.0 根据描述或歌词创作歌曲，也可以上传参考音频翻唱、编辑指定片段，保存 MP3 或 WAV。
+- **3D 模型**　用 Tripo 从文字或单张图片生成 GLB 模型，下载模型和预览图。
 - **模型与用量**　离线查看生图和视频模型支持的参数，登录后查询在线模型目录、用量、余额和账单。
 - **脚本与 Agent**　用 JSON 读取结果，按任务 ID 取回生成文件。完整版提供 [18 个中文技能](#agent-技能套件)，Forge 版包含其中 **15 个**。所有技能均可单独安装。
 
-[一句话初始化](#一句话初始化) · [安装与运行](#安装与运行) · [授权方式](#授权方式) · [知识库](#知识库管理与检索) · [记忆库](#记忆库与用户画像) · [托管智能体](#managed-agent-托管智能体) · [图片](#图片生成与编辑) · [视频](#视频生成与参考素材) · [音乐](#音乐生成与编辑) · [本地素材](#本地素材与-token-plan) · [命令导航](#命令导航) · [常见问题](#常见问题)
+[一句话初始化](#一句话初始化) · [安装与运行](#安装与运行) · [授权方式](#授权方式) · [知识库](#知识库管理与检索) · [记忆库](#记忆库与用户画像) · [托管智能体](#managed-agent-托管智能体) · [图片](#图片生成与编辑) · [视频](#视频生成与参考素材) · [音乐](#音乐生成与编辑) · [3D](#3d-模型生成) · [本地素材](#本地素材与-token-plan) · [命令导航](#命令导航) · [常见问题](#常见问题)
 
 ## 一句话初始化
 
@@ -112,7 +114,7 @@ qianwenai chat create "用一句话解释向量检索" --stream
 | [视频](#视频生成与参考素材) | `qianwenai video generate "云在山谷里流动" --duration 3 --resolution 480P --out valley.mp4` |
 | 语音识别 | `qianwenai audio transcribe ./meeting.wav` |
 | 语音合成 | `qianwenai audio speech "欢迎使用千问" --out ./results/` |
-| 3D 模型 | `qianwenai model3d generate "一把木椅" --no-wait` |
+| [3D 模型](#3d-模型生成) | `qianwenai model3d generate "一把木椅" --no-wait` |
 | [音乐](#音乐生成与编辑) | `qianwenai music generate "轻快的钢琴小曲，纯音乐无人声" --out ./results/` |
 
 `chat create` 是单轮对话。需要传完整消息列表时，可用 `qianwenai chat create --request @request.json --format json`。`--request` 支持 JSON 对象、`@文件` 和 `-`（标准输入）。CLI 不会自动读取 JSON 中的本地素材路径，视频请求会拒绝这些路径。请使用对应的[本地素材参数](#本地素材与-token-plan)。
@@ -821,6 +823,23 @@ qianwenai task get TASK_ID --out cover.wav
 qianwenai music generate --model fun-music-v1 --request '{"input":{"prompt":"钢琴独奏","is_instrumental":true}}' --out piano.mp3
 ```
 
+## 3D 模型生成
+
+`model3d generate` 默认使用 `Tripo/Tripo-P1.0`。文字描述和 `--image` 二选一。图片可用模型能访问的 HTTPS 链接，上传本地图片需要按量 Key。请先确认模型权限，以下两个生成示例各提交一次任务，可能产生费用。
+
+```sh
+# 用文字生成模型，等待完成后下载到目录
+qianwenai model3d generate "一把浅橡木扶手椅" --out ./chair/ --format json
+
+# 用单张图片生成精细纹理的模型，先取回任务 ID
+qianwenai model3d generate --image ./vase.jpg --texture-quality detailed --no-wait --format json
+
+# 把 TASK_ID 换成上一步的 data.task_id，查询并下载结果
+qianwenai task get TASK_ID --out ./vase/ --format json
+```
+
+任务仍在运行时，用同一个 ID 再查，避免重复提交。成功后查看 `data.files[]` 中的 `type` 和 `path`，`model` 对应 GLB 模型，`preview` 对应可选的预览图。
+
 ## Agent 技能套件
 
 18 个中文技能统一维护在仓库根目录 [`skills/`](./skills/)。每个技能都有独立的 `SKILL.md`。CLI 和 npm 包直接从这里读取。克隆仓库、构建 CLI 或运行 `skills list` 均不会将技能安装到本地 Agent。
@@ -955,7 +974,7 @@ npm run check:upstream
 npm pack
 ```
 
-`check:skills` 在隔离目录禁用外网，校验项目初始化、只读检查、内置技能的单项安装、整包安装、重复执行和冲突保护。`check:commands` 从构建产物读取帮助，离线核对官方 1.15.0 的 69 个命令章节（含 1 个弃用提示）、291 项参数及本项目的扩展与兼容参数。视频首帧按 `--first-frame` 检查。`check:smoke` 使用模拟网关验证构建产物的知识库和文档管理、检索监控与存储用量、服务发现、检索与重排、记忆读写和画像查询、托管会话与事件订阅、上传、生成、用量和离线查询等流程。单独运行 `npm run check:video` 可验证视频参考输入、模式切换与错误处理。`check:upstream` 在线读取官方文档，输出与 `scripts/cli-coverage.txt` 的语法差异，不执行下载内容。核对语义和测试后再更新清单。
+`check:skills` 在隔离目录禁用外网，核对 npm 元数据、README 技能链接和初始化指南，并验证项目初始化、只读检查、内置技能的单项安装、整包安装、重复执行和冲突保护。`check:commands` 从构建产物读取帮助，离线核对官方 1.15.0 的 69 个命令章节（含 1 个弃用提示）、291 项参数及本项目的扩展与兼容参数。视频首帧按 `--first-frame` 检查。`check:smoke` 使用模拟网关验证构建产物的知识库和文档管理、检索监控与存储用量、服务发现、检索与重排、记忆读写和画像查询、托管会话与事件订阅、上传、生成、用量和离线查询等流程。单独运行 `npm run check:video` 可验证视频参考输入、模式切换与错误处理。`check:upstream` 在线读取官方文档，输出与 `scripts/cli-coverage.txt` 的语法差异，不执行下载内容。核对语义和测试后再更新清单。
 
 版本号由本项目单独维护。`update` 和 `version --check` 查询 npm 上的 `qianwenai-cli`，不会自动安装。未查到版本时按无可用更新处理。云栖活动、账号权益、套餐及其他线上能力依赖平台开放情况。命令和参数检查无法验证真实账号权限、价格或业务结果。
 

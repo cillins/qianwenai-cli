@@ -1,7 +1,7 @@
 {
   "name": "qianwenai-cli",
   "version": "0.9.0",
-  "description": "Independent community CLI for Qianwen AI models, media, usage, billing, and developer tools",
+  "description": "Independent community CLI for Qianwen AI chat, vision, speech, image, video, music, 3D, RAG, memory, Managed Agents, usage and billing. Includes JSON output and 18 Chinese Agent skills.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/cillins/qianwenai-cli.git"
@@ -43,7 +43,22 @@
   "keywords": [
     "cli",
     "qianwen",
-    "agent"
+    "qianwenai",
+    "qwen",
+    "agent",
+    "agent-skills",
+    "tts",
+    "asr",
+    "qwen-image",
+    "video-generation",
+    "happywan",
+    "music-generation",
+    "happyshrimp",
+    "3d-generation",
+    "rag",
+    "memory",
+    "managed-agent",
+    "billing"
   ],
   "scripts": {
     "build": "tsx scripts/build.ts --mode prod --skip-obfuscate",
