@@ -31,6 +31,7 @@ import type { ImageClient } from '../../src/api/providers/dashscope/image-client
 import type { ImageDownloader } from '../../src/services/image-downloader.js';
 
 const aliases = [
+  'qwen-image-3.5',
   'qwen-image-3.0-pro',
   'qwen-image-3.0',
   'qwen-image-2.1-pro',
@@ -196,7 +197,7 @@ describe('ImageService.buildRequest — tier 0 generation', () => {
 
 describe('ImageService — supported models', () => {
   it('lists only the current Qwen Image aliases', () => {
-    expect(DEFAULT_IMAGE_MODEL).toBe('qwen-image-3.0-pro');
+    expect(DEFAULT_IMAGE_MODEL).toBe('qwen-image-3.5');
     expect(IMAGE_MODELS.map(({ id }) => id)).toEqual(aliases);
   });
 
@@ -265,6 +266,7 @@ describe('ImageService — supported models', () => {
     'qwen-image-max',
     'qwen-image-2.0-pro-preview',
     'qwen-image-3.0-2028-01-01',
+    'qwen-image-3.5-pro',
   ])('rejects unsupported %j in both flags and native requests before upload', async (model) => {
     const deps = makeDeps();
     const svc = new ImageService(deps);
@@ -348,6 +350,7 @@ describe('ImageService — model size and count constraints', () => {
     ['qwen-image-2.0', '1K', '1024*1024'],
     ['qwen-image-2.0-pro-2026-06-22', '2K', '2048*2048'],
     [DEFAULT_IMAGE_MODEL, '4096*512', '4096*512'],
+    ['qwen-image-3.5', '512*4096', '512*4096'],
     [DEFAULT_IMAGE_MODEL, '512*512', '512*512'],
   ])('maps %s --size %s to %s without losing native options', async (model, size, expected) => {
     const svc = new ImageService(makeDeps());
@@ -365,6 +368,7 @@ describe('ImageService — model size and count constraints', () => {
     { model: DEFAULT_IMAGE_MODEL, size: '2049*2048' },
     { model: 'qwen-image-2.1-pro', size: '512*511' },
     { model: DEFAULT_IMAGE_MODEL, size: '4097*512' },
+    { model: 'qwen-image-3.5', size: '512*4097', image: './src.png' },
     { model: DEFAULT_IMAGE_MODEL, size: '0*100' },
     { model: DEFAULT_IMAGE_MODEL, size: '4K', image: './src.png' },
     { model: 'qwen-image-2.0-pro', n: 7, image: './src.png' },
@@ -394,6 +398,28 @@ describe('ImageService — model size and count constraints', () => {
 });
 
 describe('ImageService.buildRequest — tier 3 passthrough & conflicts', () => {
+  it('passes through transparent generation and consistent editing with the new default', async () => {
+    const svc = new ImageService(makeDeps());
+    const prompt = 'a badge on a transparent background';
+    const generated = await svc.buildRequest({
+      prompt,
+      request: '{"parameters":{"force_rgba":true}}',
+    });
+    expect(generated.body).toEqual({
+      model: 'qwen-image-3.5',
+      input: { messages: [{ role: 'user', content: [{ text: prompt }] }] },
+      parameters: { force_rgba: true },
+    });
+
+    const image = 'https://example.org/previous.png';
+    const edit = {
+      input: { messages: [{ role: 'user', content: [{ image }, { text: 'change the title' }] }] },
+      parameters: { consistent_edit: true },
+    };
+    const edited = await svc.buildRequest({ request: JSON.stringify(edit) });
+    expect(edited.body).toEqual({ model: 'qwen-image-3.5', ...edit });
+  });
+
   it.each([null, 'native', false, 1, []])(
     'preserves non-object parameters %j unless merging flags',
     async (parameters) => {

@@ -545,6 +545,7 @@ describe('tabCompleter', () => {
     expect(tabCompleter('models capabilities --output ')[0]).toEqual(['image', 'video']);
     expect(tabCompleter('models capabilities --model happy')[0]).toContain('happywan');
     expect(tabCompleter('image generate --model qwen')[0]).toContain('qwen-image-3.0-pro');
+    expect(tabCompleter('image generate --model qwen')[0]).toContain('qwen-image-3.5');
     expect(tabCompleter('video generate --resolution 7')[0]).toContain('720P');
     expect(tabCompleter('video generate --')[0]).toContain('--duration');
   });

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const expectedKey = process.env.QIANWEN_API_KEY;
-const expectedImageModel = process.env.SMOKE_IMAGE_MODEL ?? 'qwen-image-3.0-pro';
+const expectedImageModel = process.env.SMOKE_IMAGE_MODEL ?? 'qwen-image-3.5';
 const planImage = process.env.SMOKE_PLAN_IMAGE;
 const frameUrl = 'https://mock.test/final.jpg?signature=a%2Fb&version=2';
 let planRequests = 0;

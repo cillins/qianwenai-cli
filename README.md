@@ -543,13 +543,13 @@ qianwenai agent usage trend --agent-id AGENT_ID --from 2026-12-01T00:00:00+08:00
 qianwenai models capabilities
 qianwenai models capabilities --output image
 qianwenai models capabilities --output video
-qianwenai models capabilities qwen-image-3.0-pro
+qianwenai models capabilities qwen-image-3.5
 qianwenai models capabilities --model happywan --format json
 ```
 
 ## 图片生成与编辑
 
-`image generate` 支持 Qwen Image 系列。文生图和图片编辑默认使用 `qwen-image-3.0-pro`。CLI 在上传前校验 `--model` 和 `--request` 里的 `model`，其他系列不能用于此命令。
+`image generate` 文生图和图片编辑默认使用 [`qwen-image-3.5`](https://platform.qianwenai.com/docs/api-reference/image-generation/qwen-text-to-image)。如果脚本依赖原默认模型或使用反向提示词 `negative_prompt`，请显式指定 `--model qwen-image-3.0-pro`。CLI 在上传前校验 `--model` 和 `--request` 里的 `model`，仅支持下列 Qwen Image 型号。
 
 ```sh
 # 文生图，保存到 results 目录
@@ -557,18 +557,26 @@ qianwenai image generate "清晨的杭州西湖" --size 2K --n 1 --out ./results
 
 # 修改一张本地图片，也可传入模型能访问的图片 URL
 qianwenai image generate "把天空换成晚霞" --image ./photo.jpg --size 2K --out ./results/
+
+# 3.5 持续编辑，传入上一轮的 RGB 图片
+qianwenai image generate "只把标题改为蓝色" --image ./poster.png --request '{"parameters":{"consistent_edit":true}}' --out revised.png
+
+# 3.5 输出透明 PNG，在提示词中说明哪些区域透明
+qianwenai image generate "一枚珐琅胸针，背景透明" --request '{"parameters":{"force_rgba":true}}' --out badge.png
 ```
 
 | 版本 | 文生图和编辑可用的型号 |
 | --- | --- |
+| 3.5 | `qwen-image-3.5`（默认） |
 | 3.0 | `qwen-image-3.0-pro`、`qwen-image-3.0` |
 | 2.1 | `qwen-image-2.1-pro`、`qwen-image-2.1-turbo` |
 | 2.0 | `qwen-image-2.0-pro`、`qwen-image-2.0` |
 
 另可显式指定 4 个 2.0 快照版本，分别为 `qwen-image-2.0-pro-2026-06-22`、`qwen-image-2.0-pro-2026-04-22`、`qwen-image-2.0-pro-2026-03-03` 和 `qwen-image-2.0-2026-03-03`。快照不列入默认补全和列表，可按完整 ID 查询能力。
 
-- **输入**　`--image` 接受一张图片。多图编辑用 `--request`，在 `input.messages` 中提供可访问的图片 URL。
-- **尺寸与张数**　`--size 1K` 和 `--size 2K` 对应边长 1024 和 2048 像素的正方形。自定义尺寸如 `--size '1536*1024'`，总像素须在 512² 至 2048² 之间。3.0 和 2.1 系列的宽高比须在 1:8 至 8:1 之间。`--n` 可选 1–6 张。
+- **输入**　`--image` 接受一张图片。多图编辑用 `--request`，在 `input.messages` 的一条 `user` 消息中按顺序放置图片 URL 和编辑指令。3.5 最多接受 10 张参考图。
+- **持续编辑与透明背景**　3.5 的 `consistent_edit` 和 `force_rgba` 不能同时开启。CLI 透传 `--request` 中的原生参数，由服务端校验。
+- **尺寸与张数**　`--size 1K` 和 `--size 2K` 对应边长 1024 和 2048 像素的正方形。自定义尺寸如 `--size '1536*1024'`，总像素须在 512² 至 2048² 之间。3.5、3.0 和 2.1 系列的宽高比须在 1:8 至 8:1 之间。`--n` 可选 1–6 张。
 - **结果**　默认下载到当前目录。`--out` 可指定保存位置。需要 Base64 时改用 `--response-format b64 --format json`，读取 `data.images[].b64`。Qwen Image 同步返回结果，即使传入 `--no-wait` 也会等待。
 
 ## 本地素材与 Token Plan
@@ -585,7 +593,7 @@ qianwenai image generate "把天空换成晚霞" --image ./photo.jpg --size 2K -
 
 | 命令 | 已适配本地图片的模型 | 单张上限 |
 | --- | --- | --- |
-| [图片编辑](https://platform.qianwenai.com/docs/api-reference/image-generation/qwen-image-editing) | `qwen-image-3.0-pro`、`qwen-image-2.0-pro`、`qwen-image-2.0` | 原图 10 MB |
+| [图片编辑](https://platform.qianwenai.com/docs/developer-guides/image-generation/image-editing) | `qwen-image-3.5`、`qwen-image-3.0-pro`、`qwen-image-2.0-pro`、`qwen-image-2.0` | 原图 10 MB |
 | [图生视频](https://platform.qianwenai.com/docs/token-plan/best-practices/video-generation) | `wan3.0-video`、`happywan` | 万相原图 20 MB，[HappyWan](https://platform.qianwenai.com/docs/api-reference/video-generation/happywan-video/create-task) 原图 30 MB |
 | [视觉对话](https://platform.qianwenai.com/docs/developer-guides/multimodal/vision) | `qwen4-max`、`qwen3.8-max`、`qwen3.8-flash`、`qwen3.7-plus`、`qwen3.6-plus`、`qwen3.6-flash` | 含前缀的编码结果 50 MB |
 
