@@ -23,6 +23,7 @@ const vision: InlineImageRule = {
 };
 const rules: Record<ImageUse, ReadonlyMap<string, InlineImageRule>> = {
   image: new Map([
+    ['qwen-image-3.5', edit],
     ['qwen-image-3.0-pro', edit],
     ['qwen-image-2.0-pro', edit],
     ['qwen-image-2.0', edit],

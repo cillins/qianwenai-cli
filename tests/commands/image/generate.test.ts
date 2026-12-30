@@ -52,7 +52,7 @@ describe('image generate — flag surface', () => {
       expect(flags).toContain(flag);
     }
     const help = generate.helpInformation();
-    expect(help).toContain('qwen-image-3.0-pro');
+    expect(help).toContain('default: qwen-image-3.5');
     expect([image.description(), help, ...getCommandExamples(generate)].join('\n')).not.toMatch(
       /\bwan\b|wan\d|wanx|z-image|4K/i,
     );
@@ -261,7 +261,7 @@ describe('image generate — non-streaming output', () => {
 
   it('accepts --no-wait for compatibility and still shows the completed image', async () => {
     holder.generate = vi.fn().mockResolvedValue({
-      meta: { model: 'qwen-image-3.0-pro', request_id: 'r-2' },
+      meta: { model: 'qwen-image-3.5', request_id: 'r-2' },
       data: { images: [{ index: 1, path: 'a.png' }] },
     });
 
