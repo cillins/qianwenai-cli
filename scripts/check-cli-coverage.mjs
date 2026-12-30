@@ -21,7 +21,7 @@ for (const row of manifest.trim().split(/\r?\n/)) {
   if (!/^[a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*$/.test(name) || commands.has(name)) {
     throw new Error(`Invalid or duplicate command in cli-coverage.txt: ${row}`);
   }
-  // Keep the 1.13.0 manifest intact. Only video generate renames the first-frame option.
+  // Keep upstream spellings in the manifest. Only video generate renames the first frame.
   commands.set(
     name,
     flags.map((flag) => {
@@ -49,6 +49,10 @@ const cases = [
   ['init', ['--check', '--upgrade', '--skip-auth', '--agent', '--dir', '--format']],
   ['models capabilities', ['--model', '--output', '--format']],
   ['skills list', ['--format']],
+  // The 1.15.0 reference retains only a migration notice for usage free-tier.
+  // Check the local compatibility flags separately from the upstream count.
+  ['usage free-tier', ['--from', '--to', '--period', '--format']],
+  ['subscription tokenplan seats', ['--spec-type']],
   ['task get', ['--save-last-frame']],
   ['rag list', ['--index-name', '--page', '--page-size', '--api-key', '--format']],
   [
@@ -299,6 +303,6 @@ if (failures.length) {
 } else {
   const count = Array.from(commands.values()).reduce((n, flags) => n + flags.length, 0);
   console.log(
-    `Verified ${commands.size} commands and ${count} flags from the 1.13.0 CLI reference (video --image renamed to --first-frame), ${agentCommands.length} Managed Agent commands, local media, RAG and memory extensions, root help and login/logout aliases.`,
+    `Verified ${commands.size} command sections and ${count} flags from the 1.15.0 CLI reference (video --image renamed to --first-frame), local compatibility flags, ${agentCommands.length} Managed Agent commands, local media, RAG and memory extensions, root help and login/logout aliases.`,
   );
 }

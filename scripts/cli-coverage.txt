@@ -16,11 +16,16 @@ audio speech --model --voice --out --request --api-key --format
 model3d generate --model --image --texture-quality --wait --no-wait --timeout --out --request --api-key --format
 music generate --model --out --timeout --no-stream --request --api-key --format
 task get --out --api-key --format
-usage summary --from --to --period --format
-usage breakdown --model --granularity --from --to --period --days --format
-usage free-tier --from --to --period --format
-usage payg --from --to --period --days --format
-usage logs --from --to --period --model --status --request-id --page --page-size --format
+usage summary --workspace --period --from --to --format
+usage breakdown --model --granularity --workspace --period --from --to --days --format
+usage free-tier
+benefit free-tier --model --models --all --status --page --page-size --format
+benefit free-tier free-quota-only status --model --all --page --page-size --format
+benefit free-tier free-quota-only set --model --models --all --confirm --format
+benefit agent-infra free-tier --status --page --page-size --all --format
+benefit coupon --status --type --page --page-size --all --format
+usage payg --workspace --period --from --to --days --model --page --page-size --sort-field --sort-order --format
+usage logs --workspace --period --from --to --model --status --request-id --page --page-size --format
 billing overview --from --to --charge-type --format
 billing total-due --format
 billing payg-breakdown --granularity --from --to --service --model --api-key-id --workspace-id --production-step --fee-type --page --page-size --format --list-filter-values
