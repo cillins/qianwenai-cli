@@ -26,7 +26,9 @@ git clone --branch main --single-branch https://github.com/cillins/qianwenai-cli
 
 ## 2. 在用户的目标项目中初始化
 
-切回原项目。已知 Agent 时给下列命令追加对应的 `--agent`，必要时用 `--dir` 指定宿主实际加载的技能目录。后续检查、重试和升级沿用同一目录。
+切回原项目。`init` 默认安装完整版 `qianwenai-pack`，包含音乐生成、3D 模型生成、RAG 知识库、记忆库和 Managed Agent 等技能。用 `qianwenai skills list --format json` 可离线核对 `packs` 中两个包的成员。
+
+按下表选择目标目录。安装完整版时，给 `init` 追加对应的 `--agent`，必要时用 `--dir` 指定宿主实际加载的技能目录。后续检查、重试和升级沿用同一目录。
 
 | Agent | 参数 | 项目内默认位置 |
 | --- | --- | --- |
@@ -35,6 +37,10 @@ git clone --branch main --single-branch https://github.com/cillins/qianwenai-cli
 | Cursor | `--agent cursor` | `.cursor/skills` |
 | OpenClaw | `--agent openclaw` | 工作区的 `skills` |
 | 其他兼容 Agent | `--agent generic` | `.agents/skills` |
+
+**只安装 Forge 版（15 个技能）**　此版本不含用量账单、支付和云部署技能。确保目标目录存在，将 `DIR` 换成实际路径，运行 `qianwenai skills pack-install qianwenai-forge-pack --dir "DIR" --format json`。核对 `summary` 和 `items` 后汇报即可。跳过下文的 `init` 和 `init --check`，这两个命令都以完整版为准。
+
+**初始化完整版**　执行以下命令。
 
 ```sh
 qianwenai init --format json
