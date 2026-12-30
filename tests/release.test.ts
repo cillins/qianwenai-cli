@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import semver from 'semver';
 import { releasePlan } from '../scripts/release-check.mjs';
 import { readFileSync } from 'node:fs';
 
@@ -45,6 +46,13 @@ describe('npm and GitHub release plan', () => {
 });
 
 describe('public distribution', () => {
+  it('pins the same patched ws for npm consumers and CI (GHSA-37g9-w4hg-h9qr)', () => {
+    const version = lock.packages['node_modules/ws'].version;
+    expect(pkg.dependencies.ws).toBe(version);
+    expect(lock.packages[''].dependencies.ws).toBe(version);
+    expect(semver.satisfies(version, '>=8.23.0'), `ws@${version} must be >=8.23.0`).toBe(true);
+  });
+
   it('ships matching package metadata, executables and attribution', () => {
     expect(pkg.license).toBe('Apache-2.0');
     expect(pkg.engines.node).toBe('>=20.19.0');
