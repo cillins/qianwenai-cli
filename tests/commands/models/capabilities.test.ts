@@ -19,7 +19,7 @@ describe('models capabilities', () => {
       const all = queryCapabilities(undefined, {});
       expect(new Set(all.map((item) => item.id)).size).toBe(all.length);
       expect(all.filter((item) => item.default_for.length).map((item) => item.id)).toEqual([
-        'qwen-image-3.0-pro',
+        'qwen-image-3.5',
         'happywan',
         'wan3.0-video',
       ]);
@@ -34,10 +34,11 @@ describe('models capabilities', () => {
     }
   });
 
-  it('lists only the six Qwen Image presets for both generation and editing', async () => {
+  it('lists the supported Qwen Image presets for both generation and editing', async () => {
     const { stdout } = await run('--output', 'image', '--format', 'json');
     const models = JSON.parse(stdout).models;
     expect(models.map((model: { id: string }) => model.id)).toEqual([
+      'qwen-image-3.5',
       'qwen-image-3.0-pro',
       'qwen-image-3.0',
       'qwen-image-2.1-pro',
@@ -54,7 +55,14 @@ describe('models capabilities', () => {
         max_images: 6,
       });
     }
-    expect(models[0].default_for).toEqual(['text-to-image', 'image-edit']);
+    expect(models[0]).toMatchObject({
+      default_for: ['text-to-image', 'image-edit'],
+      flags: ['--size', '--image', '--n'],
+      min_pixels: 512 ** 2,
+      max_aspect_ratio: 8,
+      token_plan_inline_image: { max_mb: 10, measured_as: 'file' },
+    });
+    expect(models[1].default_for).toEqual([]);
   });
 
   it('shows Qwen size presets and model-specific Token Plan support', async () => {

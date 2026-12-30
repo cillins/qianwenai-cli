@@ -61,6 +61,40 @@ for (const path of Object.keys(managedFlags)) {
 export const managedPathFlags = new Set(['--file', '--output']);
 const pagination = ['--page', '--page-size', '--all', '--format'];
 const apiFlags = ['--api-key', '--format'];
+export const datePeriods = ['today', 'yesterday', 'week', 'month', 'last-month', 'quarter', 'year'];
+const usagePeriods = [...datePeriods, '1h', '3h', '6h', '24h'];
+export const accountValues: Record<string, Record<string, string[]>> = {
+  'benefit coupon': {
+    '--type': ['voucher', 'full-reduction', 'discount'],
+    '--status': ['active', 'fully-redeemed', 'expired', 'voided'],
+  },
+  'benefit free-tier': {
+    '--status': ['eligible', 'exhausted', 'expired', 'low-balance', 'expiring-soon'],
+  },
+  'benefit agent-infra free-tier': {
+    '--status': ['active', 'exhausted', 'expired', 'low-balance', 'expiring-soon'],
+  },
+  'usage summary': { '--period': usagePeriods },
+  'usage payg': {
+    '--period': usagePeriods,
+    '--sort-field': ['callCount', 'callSuccessCount'],
+    '--sort-order': ['asc', 'desc', 'none'],
+    '--page-size': ['10', '20', '50'],
+  },
+  'usage breakdown': {
+    '--period': usagePeriods,
+    '--granularity': ['minute', 'hour', 'day', 'month', 'quarter'],
+  },
+  'usage logs': {
+    '--period': ['today', 'yesterday', 'week', '1h', '3h', '6h', '24h', '7d', '14d'],
+  },
+  'subscription tokenplan seats': {
+    '--seat-type': ['standard', 'pro', 'max'],
+    '--status': ['active', 'expired', 'refunded', 'all'],
+    '--assignment': ['assigned', 'unassigned'],
+  },
+};
+
 export const ragFileFlags = ['--file', '--file-id'];
 export const ragValues: Record<string, Record<string, string[]>> = {
   'rag create': {
@@ -315,6 +349,8 @@ ${choices(ragValues)}
       ${body}
       return 0
     fi
+  else
+${choices(accountValues)}
   fi`;
 }
 
@@ -340,6 +376,12 @@ export function extraCompletions(shell: 'bash' | 'zsh' | 'fish', cli: string): s
               if (name === '--agent') return `${prefix} -l agent -x -a '${INIT_AGENTS.join(' ')}'`;
               if (name === '--dir') return `${prefix} -l dir -x -a '(__fish_complete_directories)'`;
               if (name === '--format') return `${prefix} -l format -x -a 'table json text'`;
+            }
+            if (parts[0] === 'benefit' && name !== '--all') {
+              const option = `${prefix} -l ${name.slice(2)} -x`;
+              const values =
+                name === '--format' ? ['table', 'json', 'text'] : accountValues[key]?.[name];
+              return values ? `${option} -a '${values.join(' ')}'` : option;
             }
             if (parts[0] === 'agent' && !managedSwitches.has(name)) {
               const option = `${prefix} -l ${name.slice(2)}`;

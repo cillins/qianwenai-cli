@@ -526,7 +526,7 @@ function registerUsageCommandsWithMeta(program: Command): void {
 
   setLongDescription(
     breakdownCmd,
-    `Show usage breakdown for a specific model (time-series).\n\n  Note: PAYG only — free tier consumption is not available as a historical\n  series. Use \`${formatCmd('usage free-tier')}\` for current quota state.`,
+    `Show usage breakdown for a specific model (time-series).\n\n  Note: PAYG only — free tier consumption is not available as a historical\n  series. Use \`${formatCmd('benefit free-tier')}\` for current quota state.`,
   );
 
   addExamples(breakdownCmd, [
@@ -536,7 +536,7 @@ function registerUsageCommandsWithMeta(program: Command): void {
 
   const freeTierCmd = usage
     .command('free-tier')
-    .description('Browse all free tier models with quota status')
+    .description(`Legacy quota query. Use ${formatCmd('benefit free-tier')} for current quotas.`)
     .option('--from <date>', 'Start date (YYYY-MM-DD)')
     .option('--to <date>', 'End date (YYYY-MM-DD)')
     .option(
@@ -546,8 +546,8 @@ function registerUsageCommandsWithMeta(program: Command): void {
     .option('--format <fmt>', 'Output format: table, json, text (default: auto)');
 
   addExamples(freeTierCmd, [
-    formatCmd('usage free-tier'),
-    formatCmd('usage free-tier --format json'),
+    formatCmd('benefit free-tier'),
+    formatCmd('benefit free-tier --all --format json'),
   ]);
 
   const paygCmd = usage
@@ -593,7 +593,7 @@ function registerUsageCommandsWithMeta(program: Command): void {
     )
     .option('--from <date>', 'Start date (YYYY-MM-DD or RFC3339)')
     .option('--to <date>', 'End date (YYYY-MM-DD or RFC3339)')
-    .option('--period <preset>', 'Period preset: today, yesterday, week, 1h, 24h, 7d, 14d')
+    .option('--period <preset>', 'Period preset: today, yesterday, week, 1h, 3h, 6h, 24h, 7d, 14d')
     .option('--model <id>', 'Model id (repeatable)', collectRepeatable)
     .option(
       '--status <type>',

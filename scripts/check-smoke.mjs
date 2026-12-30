@@ -23,6 +23,7 @@ function run(args, status = 0, env = {}, input) {
 }
 function checkImage(args, env) {
   const result = JSON.parse(run(args, 0, env));
+  assert.equal(result.meta.model, env.SMOKE_IMAGE_MODEL ?? 'qwen-image-3.5');
   assert.equal(readFileSync(join(home, result.data.images[0].path), 'utf8'), 'test result');
 }
 function checkFrame(data, framePath, videoPath) {
@@ -242,6 +243,7 @@ try {
   assert.equal(memory(['delete', ...node, '--yes']).success, true);
   const capabilities = ['models', 'capabilities', '--format', 'json'];
   const imageModels = [
+    'qwen-image-3.5',
     'qwen-image-3.0-pro',
     'qwen-image-3.0',
     'qwen-image-2.1-pro',
@@ -266,6 +268,7 @@ try {
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
   writeFileSync(join(home, 'local.png'), png, 'base64');
   const localEdit = [...image, 'edit', '--image', 'local.png', '--size', '2K'];
+  checkImage([...image, 'draw', '--size', '2K', '--n', '1'], key);
   checkImage(localEdit, { QIANWEN_API_KEY: 'sk-ws-offline-test' });
   checkImage(localEdit, key);
   const sourceUrl = 'https://mock.test/source.png';
@@ -332,7 +335,7 @@ try {
     assert.equal(submitted.data.task_id, 'video-1');
     assert.equal(submitted.data.task_status, 'PENDING');
     if (source === 'local.png') {
-      for (const model of ['qwen-image-2.0-pro', 'qwen-image-2.0']) {
+      for (const model of ['qwen-image-3.0-pro', 'qwen-image-2.0-pro', 'qwen-image-2.0']) {
         checkImage([...image, 'edit', '--model', model, '--image', source], {
           ...plan,
           SMOKE_IMAGE_MODEL: model,

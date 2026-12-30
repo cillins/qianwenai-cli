@@ -11,10 +11,10 @@ description: "通过 qianwenai 的 Qwen Image 系列文生图、修改原图或�
 
 ```sh
 qianwenai models capabilities --output image --format json
-qianwenai models capabilities qwen-image-3.0-pro --format json
+qianwenai models capabilities qwen-image-3.5 --format json
 ```
 
-- 文生图直接传提示词。编辑时保留用户指定的主体和细节，在提示词中说明要变更的内容。默认都使用 `qwen-image-3.0-pro`。从本地能力表选型号，不能用在线目录里的其他生图系列。能力表不核验账户权限。
+- 文生图和编辑默认使用 `qwen-image-3.5`。文生图直接传提示词。编辑时说明要保留的主体和要变更的细节。3.5 不支持 `negative_prompt`，需要该字段时可显式选择 `--model qwen-image-3.0-pro`。从本地能力表选型号，能力表不核验账户权限。
 - 一张参考图用 `--image`，选择本地路径或可访问的 HTTPS 地址。本地素材会离开设备，只上传用户提供或指定的文件。按量 Key 走临时 OSS。Token Plan 用支持直传的型号，查 `token_plan_inline_image`，原图上限 10 MB。不要擅自换 Key、图床或计费方式。
 - `--size` 接受 `1K`、`2K` 或带引号的宽高。两个预设均为正方形。按需求设置 `--n`，范围 1–6，多张会增加消耗。给多图指定目录，单张可指定文件，避免覆盖原图。
 
@@ -23,7 +23,9 @@ qianwenai image generate "蓝调时刻的港口，木帆船停在画面右侧" -
 qianwenai image generate "保留建筑结构和构图，将天空换成晚霞" --image ./city.png --size 2K --n 2 --out ./variants/ --format json
 ```
 
-多参考图编辑用 `--request @edit.json`，用模型支持的公网图片链接，在原生 `input.messages` 的用户消息 `content` 里按顺序放置各个 `image` 和 `text` 对象。原生 JSON 里的本地路径不会自动上传，已有 `input` 时不再传位置提示词或 `--image`。
+多参考图编辑用 `--request @edit.json`，在 `input.messages` 的一条用户消息中，按顺序放置各个 `image` 对象和一条 `text` 指令。3.5 最多支持 10 张参考图。使用模型可访问的图片链接，原生 JSON 里的本地路径不会自动上传，已有 `input` 时不再传位置提示词或 `--image`。
+
+3.5 持续编辑时，用 `--image` 传入上一轮的 RGB 图片，追加 `--request '{"parameters":{"consistent_edit":true}}'`。需要透明 PNG 时，在提示词中说明透明区域，使用 `--request '{"parameters":{"force_rgba":true}}'`。两者不能同时开启。
 
 ## 验收
 

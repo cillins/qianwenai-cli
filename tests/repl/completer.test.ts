@@ -85,6 +85,17 @@ describe('isSubsequence', () => {
 // ── Tab completer ────────────────────────────────────────────────────
 
 describe('tabCompleter', () => {
+  it('suggests workspace presets and repeatable model filters on the right commands', () => {
+    for (const sub of ['summary', 'payg', 'breakdown', 'logs']) {
+      expect(tabCompleter(`usage ${sub} --period `)[0]).toContain('24h');
+    }
+    expect(tabCompleter('usage free-tier --period ')[0]).not.toContain('24h');
+    expect(tabCompleter('usage payg --model a --mo')[0]).toEqual(['--model']);
+    expect(tabCompleter('usage logs --model a --status 4xx --')[0]).toEqual(
+      expect.arrayContaining(['--model', '--status']),
+    );
+  });
+
   it('completes project setup independently of plugin init', () => {
     expect(tabCompleter('qianwenai ini')[0]).toEqual(['init']);
     expect(tabCompleter('init --agent co')[0]).toEqual(['codex']);
@@ -545,6 +556,7 @@ describe('tabCompleter', () => {
     expect(tabCompleter('models capabilities --output ')[0]).toEqual(['image', 'video']);
     expect(tabCompleter('models capabilities --model happy')[0]).toContain('happywan');
     expect(tabCompleter('image generate --model qwen')[0]).toContain('qwen-image-3.0-pro');
+    expect(tabCompleter('image generate --model qwen')[0]).toContain('qwen-image-3.5');
     expect(tabCompleter('video generate --resolution 7')[0]).toContain('720P');
     expect(tabCompleter('video generate --')[0]).toContain('--duration');
   });
@@ -881,6 +893,15 @@ describe('hidden agent options', () => {
 });
 
 describe('Token Plan seat spec completion', () => {
+  it('offers current seat filters without suggesting the other spelling after selection', () => {
+    const seats = 'subscription tokenplan seats ';
+    expect(tabCompleter(seats + '--seat-type ')[0]).toEqual(['standard', 'pro', 'max']);
+    expect(tabCompleter(seats + '--status ')[0]).toEqual(['active', 'expired', 'refunded', 'all']);
+    expect(tabCompleter(seats + '--assignment ')[0]).toEqual(['assigned', 'unassigned']);
+    expect(tabCompleter(seats + '--seat-type max ')[0]).not.toContain('--spec-type');
+    expect(tabCompleter(seats + '--spec-type=max ')[0]).not.toContain('--seat-type');
+  });
+
   it('offers standard, pro and max after --spec-type', () => {
     expect(tabCompleter('subscription tokenplan seats --spec-type ')).toEqual([
       ['standard', 'pro', 'max'],

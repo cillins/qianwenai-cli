@@ -49,7 +49,10 @@ function ensureOptions(cmd: Command): void {
       .option('--member-id <id>', 'Match member ID exactly');
   }
   if (!hasOption(cmd, '--spec-type')) {
-    cmd.option('--spec-type <type>', 'Filter by seat spec type: standard, pro, max');
+    cmd.option(
+      '--spec-type <type>',
+      'Filter by seat spec type: standard, pro, max. Deprecated, use --seat-type.',
+    );
   }
   if (!hasOption(cmd, '--page')) {
     cmd.option('--page <n>', 'Page number (1-based)', parseIntOption);
@@ -117,7 +120,7 @@ export function subscriptionTokenPlanSeatsAction(cmd: Command) {
         handleError(
           new CliError({
             code: 'INVALID_ARGUMENT',
-            message: `--spec-type must be one of: ${VALID_SPEC_TYPES.join(', ')}`,
+            message: `${options.seatType !== undefined ? '--seat-type' : '--spec-type'} must be one of: ${VALID_SPEC_TYPES.join(', ')}`,
             exitCode: 1,
           }),
           format,

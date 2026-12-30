@@ -7,6 +7,8 @@ import {
 } from '../repl/extended-commands.js';
 import {
   COMMAND_FLAGS,
+  FLAG_VALUES,
+  SUBCOMMANDS,
   COMMAND_FLAG_VALUES,
   MUSIC_SWITCHES,
   REPEATABLE_VIDEO_FLAGS,
@@ -46,6 +48,48 @@ const videoRatios = videoValues['--ratio'].join(' ');
 const videoDynamicRanges = videoValues['--dynamic-range'].join(' ');
 const videoOutputFormats = videoValues['--output-format'].join(' ');
 const lastFrameDescription = 'Save the last frame of the generated video as a JPEG';
+
+// All usage flags take a value. Share their names and choices with the REPL.
+const usageDescriptions: Record<string, string> = {
+  '--workspace': 'Business workspace ID',
+  '--from': 'Start date',
+  '--to': 'End date',
+  '--period': 'Period preset',
+  '--days': 'Days to look back',
+  '--model': 'Model ID',
+  '--granularity': 'Time granularity',
+  '--page': 'Page number',
+  '--page-size': 'Page size',
+  '--sort-field': 'Sort field',
+  '--sort-order': 'Sort order',
+  '--status': 'Status filter',
+  '--request-id': 'Request ID',
+  '--format': 'Output format',
+};
+
+function usageCompletions(shell: ShellType, cli: string): string {
+  return SUBCOMMANDS.usage
+    .map((sub) => {
+      const key = `usage ${sub}`;
+      const flags = COMMAND_FLAGS[key];
+      if (shell === 'bash') {
+        return `          ${sub}) COMPREPLY=( $(compgen -W "${flags.join(' ')} -h --help" -- "$cur") ); return 0 ;;`;
+      }
+      const options = flags.map((flag) => {
+        const description = usageDescriptions[flag];
+        const values = (COMMAND_FLAG_VALUES[key]?.[flag] ?? FLAG_VALUES[flag])?.join(' ');
+        if (shell === 'fish') {
+          const choices = values ? ` -a '${values}'` : '';
+          return `complete -c ${cli} -n '__${cli}_seen_path ${key}' -l ${flag.slice(2)} -x -d '${description}'${choices}`;
+        }
+        const repeat = (flag === '--model' && sub !== 'breakdown') || flag === '--status';
+        return `'${repeat ? '*' : ''}${flag}[${description}]:value:(${values ?? ''})'`;
+      });
+      if (shell === 'fish') return options.join('\n');
+      return `          ${sub}) _arguments ${options.join(' ')} '(-h --help)'{-h,--help}'[Show help]' ;;`;
+    })
+    .join('\n');
+}
 
 function detectShell(): ShellType | null {
   const shell = process.env.SHELL ?? '';
@@ -464,51 +508,14 @@ ${extraCompletions('zsh', cli)}
         subs=(
           'summary:Usage summary across all models'
           'breakdown:Per-model breakdown by date'
-          'free-tier:Free tier quota status'
+          'free-tier:Legacy quota query (see benefit free-tier)'
           'payg:Pay-as-you-go usage'
           'logs:Browse call logs'
         )
         _describe -t commands 'usage subcommand' subs
       else
-        local -a date_opts
-        date_opts=(
-          '--from[Start date (YYYY-MM-DD)]:date:()'
-          '--to[End date (YYYY-MM-DD)]:date:()'
-          '--period[Period preset]:period:(today yesterday week month last-month quarter year)'
-          '--format[Output format]:format:(table json text)'
-        )
-        local help_opt='(-h --help)'{-h,--help}'[Show help]'
         case "\${words[3]}" in
-          summary|free-tier)
-            _arguments $date_opts $help_opt
-            ;;
-          payg)
-            _arguments $date_opts '--days[Days to look back]:n:()' $help_opt
-            ;;
-          logs)
-            _arguments \\
-              '--from[Start date]:date:()' \\
-              '--to[End date]:date:()' \\
-              '--period[Period preset]:period:(today yesterday week)' \\
-              '--model[Model ID]:model:()' \\
-              '--status[Status filter]:status:(0 2xx 4xx 5xx)' \\
-              '--request-id[Request ID]:id:()' \\
-              '--page[Page number]:n:()' \\
-              '--page-size[Page size]:n:()' \\
-              '--format[Output format]:format:(table json text)' \\
-              '(-h --help)'{-h,--help}'[Show help]'
-            ;;
-          breakdown)
-            _arguments \\
-              '--model[Model ID (required)]:model:()' \\
-              '--granularity[Time granularity]:granularity:(day month quarter)' \\
-              '--from[Start date]:date:()' \\
-              '--to[End date]:date:()' \\
-              '--period[Period preset]:period:(today yesterday week month last-month quarter year)' \\
-              '--days[Days to look back]:n:()' \\
-              '--format[Output format]:format:(table json text)' \\
-              '(-h --help)'{-h,--help}'[Show help]'
-            ;;
+${usageCompletions('zsh', cli)}
         esac
       fi
       ;;
@@ -644,6 +651,10 @@ ${extraCompletions('zsh', cli)}
                   ;;
                 seats)
                   _arguments \\
+                    '--seat-type[Seat type]:type:(standard pro max)' \\
+                    '--status[Seat status]:status:(active expired refunded all)' \\
+                    '--assignment[Seat assignment]:assignment:(assigned unassigned)' \\
+                    '--member-id[Member ID]:id:()' \\
                     '--spec-type[Seat spec]:type:(standard pro max)' \\
                     '--page[Page number]:n:()' \\
                     '--page-size[Page size]:n:()' \\
@@ -1022,12 +1033,8 @@ ${extraCompletions('bash', cli)}
             return 0 ;;
         esac ;;
       usage)
-        local date_opts="--from --to --period --format"
         case "$sub" in
-          summary|free-tier) COMPREPLY=( $(compgen -W "$date_opts -h --help" -- "$cur") ); return 0 ;;
-          payg)              COMPREPLY=( $(compgen -W "$date_opts --days -h --help" -- "$cur") ); return 0 ;;
-          breakdown)         COMPREPLY=( $(compgen -W "--model --granularity $date_opts --days -h --help" -- "$cur") ); return 0 ;;
-          logs)              COMPREPLY=( $(compgen -W "$date_opts --model --status --request-id --page --page-size -h --help" -- "$cur") ); return 0 ;;
+${usageCompletions('bash', cli)}
         esac ;;
       config)
         case "$sub" in
@@ -1070,7 +1077,7 @@ ${extraCompletions('bash', cli)}
               list)   COMPREPLY=( $(compgen -W "--edition --billing-cycle --format -h --help" -- "$cur") ); return 0 ;;
               purchase) COMPREPLY=( $(compgen -W "--billing-cycle --channel --standard-seat-count --pro-seat-count --max-seat-count --auto-renew --no-auto-renew --format -h --help" -- "$cur") ); return 0 ;;
               status) COMPREPLY=( $(compgen -W "--format -h --help" -- "$cur") ); return 0 ;;
-              seats)  COMPREPLY=( $(compgen -W "--spec-type --page --page-size --format -h --help" -- "$cur") ); return 0 ;;
+              seats)  COMPREPLY=( $(compgen -W "${COMMAND_FLAGS['subscription tokenplan seats'].join(' ')} -h --help" -- "$cur") ); return 0 ;;
               *)      COMPREPLY=( $(compgen -W "list purchase status seats addons -h --help" -- "$cur") ); return 0 ;;
             esac ;;
         esac ;;
@@ -1417,23 +1424,11 @@ complete -c ${cli} -n '${helperPrefix}_seen_path models search' -l all       -d 
 complete -c ${cli} -n '${helperPrefix}_seen_path usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -f
 complete -c ${cli} -n '${helperPrefix}_seen_path usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -a summary   -d 'Usage summary'
 complete -c ${cli} -n '${helperPrefix}_seen_path usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -a breakdown -d 'Per-model breakdown'
-complete -c ${cli} -n '${helperPrefix}_seen_path usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -a free-tier -d 'Free tier quota'
+complete -c ${cli} -n '${helperPrefix}_seen_path usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -a free-tier -d 'Legacy quota query (see benefit free-tier)'
 complete -c ${cli} -n '${helperPrefix}_seen_path usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -a payg      -d 'Pay-as-you-go usage'
 complete -c ${cli} -n '${helperPrefix}_seen_path usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -a logs      -d 'Browse call logs'
 
-complete -c ${cli} -n '${helperPrefix}_seen_path usage; and __fish_seen_subcommand_from summary free-tier payg breakdown logs' -l from   -d 'Start date (YYYY-MM-DD)'
-complete -c ${cli} -n '${helperPrefix}_seen_path usage; and __fish_seen_subcommand_from summary free-tier payg breakdown logs' -l to     -d 'End date (YYYY-MM-DD)'
-complete -c ${cli} -n '${helperPrefix}_seen_path usage; and __fish_seen_subcommand_from summary free-tier payg breakdown' -l period -d 'Period preset' -a 'today yesterday week month last-month quarter year'
-complete -c ${cli} -n '__fish_seen_subcommand_from logs'                                 -l period -d 'Period preset' -a 'today yesterday week'
-complete -c ${cli} -n '__fish_seen_subcommand_from payg breakdown'                       -l days   -d 'Days to look back'
-complete -c ${cli} -n '__fish_seen_subcommand_from breakdown'                       -l model       -d 'Model ID (required)'
-complete -c ${cli} -n '__fish_seen_subcommand_from breakdown'                       -l granularity -d 'Time granularity' -a 'day month quarter'
-complete -c ${cli} -n '__fish_seen_subcommand_from logs' -l model -d 'Model ID'
-complete -c ${cli} -n '__fish_seen_subcommand_from logs' -l status -d 'Status filter' -a '0 2xx 4xx 5xx'
-complete -c ${cli} -n '__fish_seen_subcommand_from logs' -l request-id -d 'Request ID'
-complete -c ${cli} -n '__fish_seen_subcommand_from logs' -l page -d 'Page number'
-complete -c ${cli} -n '__fish_seen_subcommand_from logs' -l page-size -d 'Page size'
-complete -c ${cli} -n '__fish_seen_subcommand_from logs' -l format -d 'Output format' -a 'table json text'
+${usageCompletions('fish', cli)}
 
 # ── config subcommands ────────────────────────────────────────────────────────
 complete -c ${cli} -n '__fish_seen_subcommand_from config; and not __fish_seen_subcommand_from list get set unset' -f
@@ -1534,6 +1529,10 @@ complete -c ${cli} -n '${helperPrefix}_seen_path subscription tokenplan list' -l
 complete -c ${cli} -n '${helperPrefix}_seen_path subscription tokenplan list' -l billing-cycle -d 'Billing cycle (quarterly for Individual only; default monthly)' -a 'monthly quarterly yearly'
 complete -c ${cli} -n '${helperPrefix}_seen_path subscription tokenplan list' -l format -d 'Output format' -a 'table json text'
 complete -c ${cli} -n '${helperPrefix}_seen_path subscription tokenplan status' -l format -d 'Output format' -a 'table json text'
+complete -c ${cli} -n '${helperPrefix}_seen_path subscription tokenplan seats' -l seat-type -x -a 'standard pro max'
+complete -c ${cli} -n '${helperPrefix}_seen_path subscription tokenplan seats' -l status -x -a 'active expired refunded all'
+complete -c ${cli} -n '${helperPrefix}_seen_path subscription tokenplan seats' -l assignment -x -a 'assigned unassigned'
+complete -c ${cli} -n '${helperPrefix}_seen_path subscription tokenplan seats' -l member-id -x
 complete -c ${cli} -n '${helperPrefix}_seen_path subscription tokenplan seats' -l spec-type -d 'Seat spec' -a 'standard pro max'
 complete -c ${cli} -n '${helperPrefix}_seen_path subscription tokenplan seats' -l page -d 'Page number'
 complete -c ${cli} -n '${helperPrefix}_seen_path subscription tokenplan seats' -l page-size -d 'Page size'
