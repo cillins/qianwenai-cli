@@ -2,7 +2,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { runCommand } from '../../helpers/run-command.js';
 import { makeMockApiClient } from '../../helpers/api-client.js';
 import type { ApiClient } from '../../../src/api/client.js';
-import { renderInkForTest, clearRenderedFrames } from '../../helpers/ink-render-mock.js';
+import {
+  renderInkForTest,
+  clearRenderedFrames,
+  lastRenderedFrame,
+} from '../../helpers/ink-render-mock.js';
 
 const holder: { client: ApiClient } = { client: makeMockApiClient() };
 
@@ -325,6 +329,7 @@ describe('usage summary command (one-shot)', () => {
       expect(renderWithInkSpy).toHaveBeenCalledTimes(1);
       const el = renderWithInkSpy.mock.calls[0][0];
       expect(el.props.vm.freeTier.totalCount).toBe(12);
+      expect(lastRenderedFrame()).toContain('benefit free-tier --all --format json');
     });
 
     it('renders TokenPlanSection with addon credits', async () => {
